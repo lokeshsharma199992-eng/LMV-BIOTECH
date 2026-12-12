@@ -23,3 +23,5 @@ This branch contains a front-end preview with synthetic demo records only. It is
 - MARS-5 wording/scoring and follow-up intervals remain pending PI confirmation.
 
 Before real use, implement and independently verify backend authentication, role enforcement, PostgreSQL persistence, encryption, consent and identity separation, append-only audit trail, offline synchronization/conflict management, backups, and validated exports. Obtain institutional approvals.
+## Browser preview
+Open this Vite project in StackBlitz: https://stackblitz.com/github/lokeshsharma199992-eng/LMV-BIOTECH/tree/ida-research-edc/ida-research-edc?title=IDA%20Research%20EDC
