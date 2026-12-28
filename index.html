@@ -139,6 +139,7 @@ aside .account small{font-size:13px}
 @media(max-width:1000px){.rs-check-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.rs-check-grid{grid-template-columns:1fr}.rs-check-foot button{width:100%}}
 .syn-total{display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between;background:#e5f5f1;border:1px solid #91c8bc;border-radius:12px;padding:16px;margin:12px 0}.syn-total>div:first-child{display:grid;gap:3px}.syn-total strong{font-size:36px;color:#087c71;line-height:1.1}.syn-total span{font-size:13px}.syn-total>div:last-child{flex:1;min-width:170px}.syn-lesion{margin-top:14px;padding:14px}.syn-lesion h3{margin:12px 0 8px}.syn-segs{margin:12px 0;display:grid;gap:12px}.syn-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}.syn-chips button{min-height:40px;border:1px solid var(--bd);background:white;color:var(--fg);white-space:normal;text-align:left;font-size:13px;padding:8px 10px}.syn-chips button.syn-on{background:#def4ed;color:#07594e;border-color:#0b8c7f;font-weight:700}.syn-chips button:disabled{opacity:.45}.syn-lesion .actions{flex-wrap:wrap}.syn-lesion .grid{align-items:start}.syn-total .mu{max-width:420px}@media(max-width:600px){.syn-chips button{flex:1 1 40%}.syn-lesion{padding:10px}.syn-total{padding:12px}.syn-total>div:last-child{min-width:100%}}
+.timi-live-total{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;margin:14px 0}.timi-live-total>div:first-child{display:grid;gap:3px;min-width:140px}.timi-live-total strong{font-size:32px;color:#007872;line-height:1.1}.timi-live-total>div:last-child{flex:1;min-width:180px}.timi-table{border:1px solid var(--bd);border-radius:10px;overflow:hidden;margin:14px 0}.timi-table-head,.timi-row{display:grid;grid-template-columns:minmax(185px,1.15fr) minmax(150px,1fr) minmax(60px,.2fr);gap:14px;align-items:center;padding:12px}.timi-table-head{background:#e5edf4;font-size:.85em}.timi-row{border-top:1px solid var(--bd)}.timi-criterion{display:grid;gap:4px}.timi-criterion small{color:var(--mu);line-height:1.35}.timi-evidence{display:grid;gap:7px;min-width:0}.timi-evidence label{font-size:.89em}.timi-evidence input,.timi-evidence select{width:100%;min-width:0}.timi-evidence .yn button{min-height:42px}.timi-awarded{text-align:center}.timi-point{display:inline-flex;min-width:42px;min-height:40px;border-radius:10px;align-items:center;justify-content:center;font-weight:700;font-size:19px}.timi-positive{background:#d8f2e9;color:#087365}.timi-zero{background:#e7edf4;color:#44536a}.timi-pending{background:#fff0d7;color:#9d5c09}.timi-derived{padding:9px;background:#e8f5f0;border-radius:7px}.timi-fallback small{display:block;line-height:1.3}.timi-table-head b:last-child{text-align:center}.timi-bottom{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-radius:8px;background:#dff3ec;color:#075b50;margin:10px 0}.timi-bottom strong{font-size:25px}@media(max-width:600px){.timi-table-head{display:none}.timi-row{grid-template-columns:minmax(0,1fr) 50px;gap:8px;padding:10px}.timi-criterion{grid-column:1/-1}.timi-awarded{grid-column:2;grid-row:2}.timi-live-total>div:last-child{min-width:100%}.timi-evidence .yn button{min-width:0}.timi-point{min-width:38px}}
 </style></head><body>
 <div id="app"></div><div id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -557,8 +558,65 @@ function rsLiveScore(p,k,parts,names,total,max,band){
 function rsTimiResult(p){
  const st=p.acs==='STEMI',ua=['UA','NSTEMI'].includes(p.acs)
  if(!st&&!ua)return '<div id="timiAuto" class="box mint" aria-live="polite"><b>TIMI · Pending</b><p class=warn>Select ACS subtype to choose the correct model.</p></div>'
- const points=st?rsStParts(p):rsUaParts(p),t=rsTimi(p)
- return rsLiveScore(p,'timi',points,st?rsTimiNamesST:rsTimiNamesUA,t,st?14:7,st?'':timiUACat(t))
+ const points=st?rsStParts(p):rsUaParts(p),t=rsTimi(p),names=st?rsTimiNamesST:rsTimiNamesUA
+ const missing=names.filter((_,i)=>points[i]===null),previous=rsManual(p,'timi')?p.timi:p.timi_previous
+ return '<div id="timiAuto" class="box mint timi-live-total" aria-live="polite"><div><small class=mu>TIMI '+(st?'STEMI':'UA / NSTEMI')+' · Automatic total</small><strong>'+ (t===null?'Pending':t+' / '+(st?14:7))+'</strong>'+(!st&&t!==null?'<b class=ok>'+esc(timiUACat(t))+'</b>':'')+'</div><div><b>'+(names.length-missing.length)+' / '+names.length+' criteria assessed</b><p class="'+(missing.length?'warn':'ok')+'">'+(missing.length?'Waiting for: '+missing.map(esc).join(' · '):'All criteria recorded · calculated and saved automatically.')+'</p>'+(previous!==undefined&&previous!==null&&previous!==''?'<small class=mu>Previous recorded value: '+esc(previous)+' (retained in history).</small>':'')+'</div></div>'
+}
+const rsTimiFallbackSpec={
+ t_dmhtnang:p=>[rsHistory(p),'Any diabetes, hypertension or angina?','Recorded CAD risk factors and history'],
+ t_time4:p=>[rsThreshold(p.ttt,0,10000,n=>n>4),'Time to treatment >4 hours?','Recorded treatment time'],
+ t_wt67:p=>[rsThreshold(p.wt,1,400,n=>n<67),'Weight <67 kg?','Recorded weight'],
+ t_risk3:p=>[rsThreeRisk(p),'At least 3 of the five CAD risk factors?','Recorded CAD risk factors'],
+ t_stdevn:p=>[rsBinary(p.t_stdevn)===null&&rsST(p)===0?0:null,'ST deviation ≥0.5 mm?','No ST deviation recorded on the admission ECG']
+}
+function rsTimiFallback(p,k){
+ const [value,label,source]=rsTimiFallbackSpec[k](p)
+ return '<div data-timi-fallback="'+k+'" class="timi-fallback">'+(value===null?rsYes(k,label)+'<small class=mu>Confirm this criterion only if the exact information is unavailable.</small>':'<div class="timi-derived"><b>'+(value===1?'Yes':'No')+'</b> <small class=mu> · '+esc(source)+'</small></div>')+'</div>'
+}
+function rsTimiPoint(p,i){
+ const st=p.acs==='STEMI',points=(st?rsStParts(p):rsUaParts(p)),v=points[i]??null
+ return '<span data-timi-point="'+i+'" class="timi-point '+(v===null?'timi-pending':v>0?'timi-positive':'timi-zero')+'" aria-label="'+(v===null?'Not assessed':v+' points')+'">'+(v===null?'—':v>0?'+'+v:'0')+'</span>'
+}
+function rsTimiCriterion(p,i,title,rule,control){
+ return '<div class=timi-row><div class=timi-criterion><b>'+esc(title)+'</b><small>'+esc(rule)+'</small></div><div class=timi-evidence>'+control+'</div><div class=timi-awarded>'+rsTimiPoint(p,i)+'</div></div>'
+}
+function rsTimiPanel(p){
+ const st=p.acs==='STEMI',ua=['NSTEMI','UA'].includes(p.acs)
+ let out='<div class="card" id="timiPanel"><div class="rs-check-head"><h2>TIMI risk score</h2><span class=mu>'+(st?'STEMI · 0–14':ua?'UA / NSTEMI · 0–7':'Select model')+'</span></div><div class=grid>'+pick('acs','ACS subtype (automatic model selection)',['STEMI','NSTEMI','UA'])+'</div><p class=mu>Enter or confirm the clinical findings in this form. Previously entered admission data is reused and every point updates immediately. No separate calculator or manual total is needed.</p>'+rsTimiResult(p)
+ if(!st&&!ua)return out+'</div>'
+ const row=(i,title,rule,control)=>rsTimiCriterion(p,i,title,rule,control)
+ out+='<div class=timi-table><div class=timi-table-head><b>Scoring criterion</b><b>Patient finding</b><b>Points</b></div>'
+ if(st){
+  out+=row(0,'Age','<65 = 0 · 65–74 = +2 · ≥75 = +3',inp('age','Age (years)',{t:'number'}))
+  out+=row(1,'Diabetes, hypertension or angina','Any present = +1',rsTimiFallback(p,'t_dmhtnang'))
+  out+=row(2,'Systolic blood pressure','<100 mmHg = +3',inp('sbp','SBP (mmHg)',{t:'number'}))
+  out+=row(3,'Heart rate','>100 bpm = +2',inp('hr','Heart rate (bpm)',{t:'number'}))
+  out+=row(4,'Killip class','II–IV = +2 · I = 0',pick('killip','Killip class',['I','II','III','IV']))
+  out+=row(5,'Weight','<67 kg = +1',inp('wt','Weight (kg)',{t:'number'})+rsTimiFallback(p,'t_wt67'))
+  out+=row(6,'Anterior ST elevation or LBBB','Present = +1',rsYes('t_ant_lbbb','Anterior ST elevation or LBBB?'))
+  out+=row(7,'Time from symptom onset to treatment','>4 hours = +1',inp('ttt','Time to treatment (hours)',{t:'number'})+rsTimiFallback(p,'t_time4'))
+ }else{
+  out+=row(0,'Age','≥65 = +1',inp('age','Age (years)',{t:'number'}))
+  out+=row(1,'CAD risk factors','≥3 of 5 = +1 (obesity excluded)',rsTimiFallback(p,'t_risk3'))
+  out+=row(2,'Known coronary stenosis ≥50%','Present = +1',rsYes('t_knowncad','Known coronary stenosis ≥50%?'))
+  out+=row(3,'Aspirin in previous 7 days','Present = +1',rsYes('t_aspirin','Aspirin in prior 7 days?'))
+  out+=row(4,'At least 2 angina episodes in previous 24 hours','Present = +1',rsYes('t_angina','Severe angina ≥2 episodes in 24 h?'))
+  out+=row(5,'ST deviation ≥0.5 mm','Present = +1',rsTimiFallback(p,'t_stdevn'))
+  out+=row(6,'Elevated cardiac biomarker','Present = +1',rsYes('elevtrop','Clinician-confirmed positive cardiac biomarker?')+'<small class=mu>Leave unanswered to calculate automatically from recorded troponin / assay reference limit below.</small>')
+ }
+ return out+'</div><div class=timi-bottom><b>Automatic TIMI total</b><strong data-timi-bottom aria-live="polite">'+(rsTimi(p)===null?'Pending':rsTimi(p)+' / '+(st?14:7))+'</strong></div><p class=mu>Unassessed findings remain blank. When there is enough information, every criterion is summed automatically. Detailed CAD risk factors are editable below. Research documentation only.</p></div>'
+}
+function rsRefreshTimiCriteria(p){
+ const bottom=$('[data-timi-bottom]');if(bottom){const t=rsTimi(p);bottom.textContent=t===null?'Pending':t+' / '+(p.acs==='STEMI'?14:7)}
+ for(const badge of document.querySelectorAll('[data-timi-point]')){
+  const i=Number(badge.dataset.timiPoint),temp=document.createElement('div');temp.innerHTML=rsTimiPoint(p,i)
+  if(badge.outerHTML!==temp.firstElementChild.outerHTML)badge.replaceWith(temp.firstElementChild)
+ }
+ for(const el of document.querySelectorAll('[data-timi-fallback]')){
+  const k=el.dataset.timiFallback;if(!rsTimiFallbackSpec[k])continue
+  const temp=document.createElement('div');temp.innerHTML=rsTimiFallback(p,k)
+  if(el.outerHTML!==temp.firstElementChild.outerHTML)el.replaceWith(temp.firstElementChild)
+ }
 }
 function rsHeartResult(p){const points=rsHeartParts(p),h=rsHeart(p);return rsLiveScore(p,'heart',points,rsHeartNames,h,10,h===null?'':heartCat(h))}
 function rsGraceResult(p){
@@ -567,13 +625,9 @@ function rsGraceResult(p){
 }
 function rsRiskHtml(){
  const p=cur,st=p.acs==='STEMI',ua=['NSTEMI','UA'].includes(p.acs)
- let out='<div class=card><h2>Admission inputs used by the calculators</h2><p class=mu>Previously recorded patient values are reused. New inputs stay blank until recorded. Scores update immediately; incomplete findings are not assumed to be negative.</p><div class=grid>'+pick('acs','ACS subtype (selects TIMI model)',['STEMI','NSTEMI','UA'])+inp('age','Age (years)',{t:'number'})+inp('sbp','Systolic BP (mmHg)',{t:'number'})+inp('hr','Heart rate (bpm)',{t:'number'})+pick('killip','Killip class',['I','II','III','IV'])+inp('cr','Creatinine (mg/dL)',{t:'number'})+inp('trop','Admission troponin I (ng/mL)',{t:'number'})+rsYes('arrest','Cardiac arrest on admission')+rsYes('stdevg','ST deviation on admission (GRACE)')+rsYes('elevtrop','Elevated cardiac biomarkers (optional clinician confirmation, including CK-MB)')+'<p class=mu>Explicit biomarker confirmation takes precedence over the troponin-based flag. Tap the selected Yes/No again to return to lab-based calculation.</p><div><label>Troponin assay upper reference limit (ng/mL)</label><input type="number" min="0.000000001" step="any" data-k="rs_trop_uln" value="'+esc(rsULN(p))+'"><small class=mu>CRF reference 0–12 ng/mL. Verify the actual assay-specific upper limit and units before interpreting scores.</small></div></div>'+rsGraceResult(p)+'<details><summary>Optional recorded / official GRACE 2.0 score</summary><p class=mu>Automatic in-hospital points remain visible separately. The official GRACE 2.0 prediction is a different model.</p>'+inp('grace','Recorded GRACE value',{t:'number'})+' <a href="https://qxmd.com/calculate/calculator_262/grace" target="_blank" rel="noopener noreferrer">Open GRACE 2.0 calculator</a></details></div>'
+ let out=rsTimiPanel(p)
+ out+='<div class=card><h2>GRACE and shared admission inputs</h2><p class=mu>Recorded patient values are reused across all scores. New inputs stay blank until recorded. Incomplete findings are not assumed to be negative.</p><div class=grid>'+(!st&&!ua?inp('age','Age (years)',{t:'number'}):'')+(!st?inp('sbp','Systolic BP (mmHg)',{t:'number'})+inp('hr','Heart rate (bpm)',{t:'number'})+pick('killip','Killip class',['I','II','III','IV']):'')+inp('cr','Creatinine (mg/dL)',{t:'number'})+inp('trop','Admission troponin I (ng/mL)',{t:'number'})+rsYes('arrest','Cardiac arrest on admission')+rsYes('stdevg','ST deviation on admission (GRACE)')+(!ua?rsYes('elevtrop','Elevated cardiac biomarkers (optional clinician confirmation, including CK-MB)'):'')+'<p class=mu>Explicit biomarker confirmation takes precedence over the troponin-based flag. Tap selected Yes/No again to return to lab-based calculation.</p><div><label>Troponin assay upper reference limit (ng/mL)</label><input type="number" min="0.000000001" step="any" data-k="rs_trop_uln" value="'+esc(rsULN(p))+'"><small class=mu>CRF reference 0–12 ng/mL. Verify the actual assay-specific upper limit and units before interpreting scores.</small></div></div>'+rsGraceResult(p)+'<details><summary>Optional recorded / official GRACE 2.0 score</summary><p class=mu>Automatic in-hospital points remain visible separately. The official GRACE 2.0 prediction is a different model.</p>'+inp('grace','Recorded GRACE value',{t:'number'})+' <a href="https://qxmd.com/calculate/calculator_262/grace" target="_blank" rel="noopener noreferrer">Open GRACE 2.0 calculator</a></details></div>'
  out+='<div class="card rs-check-card"><h2>CAD risk factors and history</h2><p class=mu>Tick present findings. After checking the source record, confirm the remaining unchecked items as No; otherwise they stay unassessed. TIMI UA/NSTEMI counts the first five CAD risk factors, not obesity. HEART includes obesity.</p>'+rsCheckGroup('factors','CAD risk factors')+rsCheckGroup('history','Relevant history and ECG findings')+'</div>'
- out+='<div class=card><h2>TIMI '+(st?'STEMI':ua?'UA / NSTEMI':'')+'</h2><p class=mu>Model selected from the ACS subtype. The total is calculated from the recorded findings; no manual total entry.</p><div class=grid>'
- if(st)out+=inp('wt','Weight (kg)',{t:'number'})+inp('ttt','Time from symptom onset to treatment (hours)',{t:'number'})+'<p class=mu>Anterior STEMI / LBBB and history of diabetes, hypertension or angina are recorded above.</p>'
- else if(ua)out+=rsYes('t_stdevn','ST deviation ≥0.5 mm (from admission ECG)')+'<p class=mu>Positive biomarkers are taken from the admission lab/clinician-confirmed biomarker field above.</p>'
- else out+='<p class=mu>Select ACS subtype above to enable the applicable model.</p>'
- out+='</div>'+rsTimiResult(p)+'<p class=mu><a href="https://timi.org/timi-risk-score-calculator-for-stemi/" target="_blank" rel="noopener noreferrer">TIMI STEMI reference</a> · <a href="https://timi.org/calculators/timi-risk-score-calculator-for-ua-nstemi/" target="_blank" rel="noopener noreferrer">TIMI UA/NSTEMI reference</a></p></div>'
  out+='<div class=card><h2>HEART</h2><div class=grid>'+rsSelect('h_hist','History (clinician assessment)',[['0','Slightly suspicious (0)'],['1','Moderately suspicious (1)'],['2','Highly suspicious (2)']])+rsSelect('h_ecg','ECG assessment',[['0','Normal (0)'],['1','Nonspecific repolarization disturbance (1)'],['2','Significant ST deviation (2)']])+rsYes('atherosclerosis','Established atherosclerotic disease (HEART)')+rsSelect('h_risk','Risk points only if full CAD history unavailable',[['0','No risk factors (0)'],['1','1–2 factors (1)'],['2','≥3 or established atherosclerosis (2)']])+rsSelect('h_trop','Troponin points only if assay result unavailable',[['0','≤ limit (0)'],['1','1–3× limit (1)'],['2','>3× limit (2)']])+'</div>'+rsHeartResult(p)+'<p class=mu><a href="https://www.heartscore.nl/en/" target="_blank" rel="noopener noreferrer">HEART reference</a> · Research documentation, not diagnosis or treatment advice.</p></div>'
  return out
 }
@@ -635,6 +689,7 @@ function side(){ // live refresh without re-rendering inputs
   const open=!!card.querySelector('details[open]');card.outerHTML=build(cur)
   if(open){const d=$('#'+id+' details');if(d)d.open=true}
  }
+ rsRefreshTimiCriteria(cur)
  const f=$('#flags');if(f)f.outerHTML=flagBox();
  LAB.forEach(x=>{const e=$('#fl_'+x[0]);if(!e)return;const v=N(cur[x[0]]);e.innerHTML=v===null||!x[3]?'':v<x[3][0]?'<span class=bad>▼ low</span>':(x[0]==='bnp'?v>=x[3][1]:v>(x[0]==='trop'?rsULN(cur):x[3][1]))?'<span class=bad>▲ high</span>':'<span class=ok>✔</span>'});
  const m=$('#comp');if(m){const k=comp(cur),s=stay(cur);m.innerHTML='<b>Primary composite outcome:</b> <b class="'+(k==='Yes'?'bad':k==='No'?'ok':'warn')+'">'+k.toUpperCase()+'</b> <small class=mu>(ischemia, acute HF, shock, VT/VF, stroke/TIA, death; CIN and bleeding excluded)</small><br><b>Hospital stay:</b> '+(s===null?'—':s+' days')+' <small class=mu>(discharge date − admission date; admission day = day 0)</small>'}}
