@@ -97,6 +97,7 @@ input[type=radio]{width:20px;height:20px;min-height:20px}
 #form td input[type=radio]{cursor:pointer}
 aside .account small{font-size:13px}
 @media(min-width:1200px){.steps button{clip-path:polygon(0 0,93% 0,100% 50%,93% 100%,0 100%,7% 50%);border-radius:0;padding-inline:15px}}
+#syncWarning[hidden]{display:none}#syncWarning button{margin:5px}
 .login form{padding:25px}.login label{display:block;margin:20px 0}.login button{width:100%}.login p{margin-top:12px}.login h2{font-size:1.6em}#sync{border:0}.login .mu{font-size:.93em}
 .fu summary,main summary{font-weight:700;cursor:pointer;padding:12px 0}
 .fu input[type=checkbox]{width:24px;height:24px;flex-shrink:0}
@@ -217,7 +218,13 @@ const fmt=(v,d=2)=>v===null||v===undefined?'—':(+v).toFixed(d);
 // ---- state
 let me=null,P=[],cur=null,step=0,view='list',q={s:'',acs:'',st:'',by:'',sort:'_mod',dir:-1};
 let epoch=0, account=null, live=null, loginError='', busy=true
-let stamps=new Map(), pending=new Map(), saving=false, problem='', timer,changed=false
+let stamps=new Map(), pending=new Map(), saving=false, problem='', timer
+let saveFlight=null, remoteChanges=new Set(), ownWrites=new Set()
+// Supabase may render the same UTC instant as +00:00 rather than Z.
+function sameStamp(a,b){const tail=x=>(String(x).match(/\.(\d+)/)?.[1]||'').padEnd(6,'0').slice(3);return a===b||(a!=null&&b!=null&&Number.isFinite(Date.parse(a))&&Date.parse(a)===Date.parse(b)&&tail(a)===tail(b))}
+const writeKey=(id,r)=>r?._syncWrite?JSON.stringify([id,r._syncWrite,r._ver,r._mod]):null
+function rememberWrite(id,r){const key=writeKey(id,r);if(key){ownWrites.add(key);if(ownWrites.size>5000)ownWrites.delete(ownWrites.values().next().value)}}
+const recordConflict=()=>!!cur&&remoteChanges.has(cur.id)
 function loginHtml(){
  return '<main class=login>'+brand+'<form id=team class=card><h2>Clinical Data Hub</h2><p class=mu>ACS–PLR Study · Secure team sign-in</p>'+
  (busy?'<p role=status>Checking study access…</p>':'<label>Email address<input required type=email autocomplete=username id=auth_email placeholder="name@organisation.com"></label><label>Password<input required type=password autocomplete=current-password id=auth_password placeholder="Enter your password"></label><button type=submit class=p data-auth-login="1" '+(!authClient?'disabled':'')+'>Sign in</button>')+
@@ -227,7 +234,7 @@ function reset(){
  epoch++
  if(live)authClient.removeChannel(live)
  live=null;clearTimeout(timer);pending.clear();stamps.clear()
- saving=dirty=changed=false;problem='';account=me=cur=null;current=''
+ saving=dirty=false;saveFlight=null;remoteChanges.clear();ownWrites.clear();problem='';account=me=cur=null;current=''
  P=[];logRows=[];queryRows=[];reportRows=[];filters={}
  document.querySelectorAll('dialog').forEach(d=>d.remove())
  $('#toast').style.display='none'
@@ -240,8 +247,10 @@ function receive(payload){
  const row=payload.eventType==='DELETE'?payload.old:payload.new
  if(!row?.id)return
  const id=String(row.id)
- if(pending.has(id)||stamps.get(id)===row.updated_at&&payload.eventType!=='DELETE')return
- if(cur?.id===id){changed=true;updateState();return}
+ // Ignore echoes of our own writes even when Realtime delivers them after
+ // a newer autosave. Never ignore a genuine update just because a draft is pending.
+ if(payload.eventType!=='DELETE'&&(ownWrites.has(writeKey(id,row.record))||stamps.has(id)&&sameStamp(stamps.get(id),row.updated_at)))return
+ if(pending.has(id)||cur?.id===id){remoteChanges.add(id);updateState();return}
  if(payload.eventType==='DELETE'){P=P.filter(p=>p.id!==id);stamps.delete(id)}
  else if(row.record&&row.record.id===id){
   stamps.set(id,row.updated_at);const i=P.findIndex(p=>p.id===id)
@@ -305,11 +314,15 @@ function initAuth(){
   }
  })
 }
-function syncLabel(){return problem?'Unsaved · Retry':pending.size?'Saving…':changed?'Reload needed':'Supabase'}
+function syncLabel(){return problem?'Unsaved · Retry':remoteChanges.size?'Review sync':pending.size?'Saving…':'Supabase'}
 function updateState(){
- const tag=$('#sync')
+ const tag=$('#sync'),warn=$('#syncWarning')
  if(tag){tag.textContent=syncLabel();tag.title=problem||'Shared study data'}
- if($('#saved'))$('#saved').textContent=problem|| (pending.size?'Saving…':changed?'Changed elsewhere. Reload.':'Synced')
+ if($('#saved'))$('#saved').textContent=problem|| (recordConflict()?'Updated in another session':pending.size?'Saving…':'Synced')
+ if(warn){
+  warn.hidden=!problem&&!remoteChanges.size
+  warn.innerHTML='<b>'+esc(problem||(remoteChanges.size?'Another session updated a study record. Your local changes are protected.':''))+'</b> '+(pending.size?'Use Retry sync. If a genuine conflict remains, download a private backup before reloading.':'Load the latest shared records before continuing.')+' <button type=button data-do=sync>'+(pending.size?'Retry sync':'Load latest records')+'</button> <button type=button data-act=bk>Download private backup</button>'
+ }
 }
 function stage(r){
  pending.set(r.id,r)
@@ -317,9 +330,16 @@ function stage(r){
  if(!problem)timer=setTimeout(flush,400)
  updateState()
 }
-async function flush(){
- if(saving||!me||problem)return
- const token=epoch;saving=true
+function flush(){
+ if(saveFlight)return saveFlight
+ if(!me||problem)return Promise.resolve(false)
+ if(!pending.size)return Promise.resolve(true)
+ const token=epoch
+ saving=true
+ saveFlight=Promise.resolve().then(()=>runFlush(token))
+ return saveFlight
+}
+async function runFlush(token){
  try{
   while(pending.size&&token===epoch){
    const [id,r]=pending.entries().next().value
@@ -331,15 +351,27 @@ async function flush(){
     query=db.update(body).eq('id',id)
     query=stamp==null?query.is('updated_at',null):query.eq('updated_at',stamp)
    }else query=db.insert({id,...body})
+   rememberWrite(id,r)
    const {data,error}=await query.select('id,updated_at').maybeSingle()
-   if(token!==epoch)return
+   if(token!==epoch)return false
    if(error)throw Error('Cloud save failed. Check your connection and retry.')
-   if(!data)throw Error('Record changed or access denied. Back up before reloading.')
+   if(!data){
+    const {data:remote,error:readError}=await authClient.from('patient_records').select('id,record,updated_at').eq('id',id).maybeSingle()
+    if(token!==epoch)return false
+    // If an earlier response was lost, acknowledge only the exact revision we sent.
+    if(readError||!remote||!ownWrites.has(writeKey(id,remote.record)))throw Error('Record changed or access denied. Download a private backup before reloading.')
+    const exact=writeKey(id,remote.record)===writeKey(id,r)
+    if(!exact&&sameStamp(stamps.get(id),remote.updated_at))throw Error('Cloud write was not accepted. Download a private backup before reloading.')
+    stamps.set(id,remote.updated_at)
+    if(exact&&pending.get(id)===r)pending.delete(id)
+    continue
+   }
    stamps.set(id,data.updated_at)
    if(pending.get(id)===r)pending.delete(id)
   }
- }catch(e){if(token===epoch){problem=e.message;toast(problem)}}
- finally{if(token===epoch){saving=false;updateState()}}
+  return token===epoch&&!pending.size
+ }catch(e){if(token===epoch){problem=e.message;toast(problem)}return false}
+ finally{if(token===epoch){saving=false;saveFlight=null;updateState()}}
 }
 async function logout(){
  if(pending.size){await flush();if(pending.size)return toast('Unsaved changes. Retry sync or back up before leaving.')}
@@ -756,8 +788,8 @@ const fuTick=(f,k,label)=>`<label class="chk"><input type=checkbox data-fu="${k}
 function fuAbnormal(f){
  return fuGroups.map(([k,title,items])=>`<details open class="box fuGroup"><summary>${title}</summary><input type=search placeholder="Search ${title.toLowerCase()}" data-find="${k}"><div class=grid>${items.map((label,i)=>`<div class=choice data-item="${k+i}">${fuTick(f,k+i,label+(['Sepsis','Chemotherapy'].includes(label)?' — effect on PLR can vary':''))}</div>`).join('')}</div>${fuInput(f,k+'Text','Other details')}${fuTick(f,k+'Reviewed','I assessed this list. Code the remaining items as No.')}</details>`).join('')
 }
-function fuAssess(f){
- return `<details class=box open><summary>Further assessment</summary><p class=mu>Optional research documentation. The investigator selects items. No diagnosis or treatment decision is generated.</p>${checks.map((title,i)=>`<div class="fuTest" data-test="${i}"><b>${title}</b>${fuTick(f,'a'+i,'Advised')}${fuTick(f,'d'+i,'Done')}${fuInput(f,'r'+i,'Result')}${fuInput(f,'dt'+i,'Date','date')}</div>`).join('')}</details>`
+function fuAssess(f,open=true){
+ return `<details class=box ${open?'open':''}><summary>Further assessment</summary><p class=mu>Optional research documentation. The investigator selects items. No diagnosis or treatment decision is generated.</p>${checks.map((title,i)=>`<div class="fuTest" data-test="${i}"><b>${title}</b>${fuTick(f,'a'+i,'Advised')}${fuTick(f,'d'+i,'Done')}${fuInput(f,'r'+i,'Result')}${fuInput(f,'dt'+i,'Date','date')}</div>`).join('')}</details>`
 }
 function fuSuggestions(p,f){
  const flags=fuFlags(fuCalc(p,f)),tests=[0,1,2,3,4,5,6,7],hints=[]
@@ -789,13 +821,13 @@ function followup(p){
  <h3>${f.id?'Draft · '+(visitsOf(p).some(v=>v.id===f.id)?'Editing visit':'New visit'):'New visit'}</h3><p class=mu>Drafts autosave. Submit each visit separately from CRF completion. Admission is day 0. Use cells/µL for absolute counts. Do not enter personal identifiers.</p>
  <div class=grid>${fuInput(f,'date','Visit date','date')}${fuInput(f,'visit','Visit type',['In-hospital','Discharge','OPD','Telephonic'])}</div>
  <div class=fuSwitch>${['Normal','Abnormal'].map(x=>fuButton(x.toUpperCase(),x,f.status===x)).join('')}</div>
+ <p class=mu>${f.status==='Normal'?'Normal selected. Enter date and visit type, then complete the visit below. No abnormal checklist is required.':f.status==='Abnormal'?'Abnormal selected. Review the expanded checklists below.':'Select a blood report to continue.'}</p>
  <div class=grid>${['platelets','tlc','lymph','direct'].map((k,i)=>fuInput(f,k,['Platelets','Total leukocyte count','Lymphocytes (%)','Reported ALC (optional override)'][i],'number')).join('')}</div>
  <div id=fuMeasures>${fuMeasures(p,f)}</div>
  ${f.status==='Abnormal'?'<p class=mu>Amber highlights items to review. Untouched boxes stay unassessed unless you confirm the list.</p>'+fuAbnormal(f):f.status==='Normal'?fuTick(f,'noEvent','ACS complications assessed and none observed'):''}
- ${fuAssess(f)}
- <div class=grid>${fuInput(f,'outcome','Outcome',['Improved','Unchanged','Worsened','Referred','Readmitted','Died'])}${fuInput(f,'next','Next follow-up','date')}</div>
- <label>Investigator remarks<textarea rows=2 data-fu=remarks>${esc(f.remarks)}</textarea></label>
- <div id=fuReview>${fuSummary(p,f)}</div><div role=alert id=fuError class=bad></div><div class=actions>${f.id?fuButton('Discard draft','discard'):''}${fuButton(f.status==='Normal'?'Complete normal visit':'Submit follow-up','submit',true)}</div></section>`
+ ${f.status==='Abnormal'?fuAssess(f):f.status==='Normal'?fuAssess(f,false):''}
+ ${f.status?'<details class="box" '+(f.status==='Abnormal'||f.outcome||f.next||f.remarks?'open':'')+'><summary>Outcome, next follow-up and remarks'+(f.status==='Normal'?' (optional)':'')+'</summary><div class=grid>'+fuInput(f,'outcome','Outcome',['Improved','Unchanged','Worsened','Referred','Readmitted','Died'])+fuInput(f,'next','Next follow-up','date')+'</div><label>Investigator remarks<textarea rows=2 data-fu=remarks>'+esc(f.remarks)+'</textarea></label></details>':''}
+ <div id=fuReview>${fuSummary(p,f)}</div><div role=alert id=fuError class=bad></div><div class=actions>${f.id?fuButton('Discard draft','discard'):''}${f.status?fuButton(f.status==='Normal'?'Complete normal visit':'Submit follow-up','submit',true):''}</div></section>`
 }
 function fuSummary(p,f){
  const m=fuCalc(p,f),selected=f.status==='Abnormal'?fuGroups.flatMap(([k,l,items])=>items.filter((x,i)=>f[k+i]===1).map(x=>x==='Other'?l+' · '+f[k+'Text']:x)):[]
@@ -834,7 +866,7 @@ document.addEventListener('input',e=>{
  f[k]=t.type==='checkbox'?Number(t.checked):t.value
  putDraft(f);fuRefresh()
 })
-document.addEventListener('click',e=>{
+document.addEventListener('click',async e=>{
  const btn=e.target.closest('[data-fcmd]')
  if(!btn||!cur)return
  const [cmd,id]=btn.dataset.fcmd.split(':'),v=visitsOf(cur).find(x=>x.id===id)
@@ -850,7 +882,8 @@ document.addEventListener('click',e=>{
  }else if(cmd==='submit'){
  const error=fuValidate(cur,f)
  if(error){$('#fuError').textContent=error;return}
- if(changed||problem)return toast('Resolve the sync warning first.')
+ if(recordConflict()||problem){$('#fuError').textContent='Your draft is still here. '+(problem||'Another session has updated this participant.')+' Use the sync controls above before submitting.';return}
+ const patientId=cur.id
  const old=visitsOf(cur).find(x=>x.id===f.id)
  if(f.status==='Abnormal')delete f.noEvent
  if(f.status==='Normal')for(const k of Object.keys(f))if(/^(raise|lower|event)/.test(k))delete f[k]
@@ -859,7 +892,16 @@ document.addEventListener('click',e=>{
  if(old){const {history,...prev}=old;f.history=[...(history||[]),prev]}
  cur._lmvVisits=old?visitsOf(cur).map(x=>x.id===f.id?f:x):[...visitsOf(cur),f]
  putDraft(null,(old?'Follow-up revised ':'Follow-up submitted ')+f.date)
- flush()
+ const saved=flush()
+ const panel=$('#fuPanel')
+ if(panel){panel.outerHTML=followup(cur);fuRefresh();$('#fuPanel').scrollIntoView()}
+ const ok=await saved
+ if(!me)return
+ if(cur?.id===patientId&&$('#fuPanel')){
+  if(ok)toast('Follow-up saved to Supabase.')
+  else $('#fuError').textContent='Visit saved locally in this session, but cloud sync is pending. Use Retry sync; do not reload until saved.'
+ }
+ return
  }else if(['Normal','Abnormal'].includes(cmd)){
  if(cmd==='Normal'&&fuGroups.some(([k])=>hasTicks(f,k))&&!confirm('Submitting as Normal will omit the abnormal checklist selections. Continue?'))return
  f.status=cmd;putDraft(f)
@@ -1318,14 +1360,14 @@ function formHtml(){
 }
 function persist(rec,action){
  if(!me)return false
- const r=structuredClone(rec),old=P.find(p=>p.id===r.id),now=new Date().toISOString()
+ const r=structuredClone(rec),old=P.find(p=>p.id===r.id),now=new Date(Math.max(Date.now(),(Date.parse(old?._mod)||0)+1)).toISOString()
  const changes=Object.keys(r).filter(k=>!k.startsWith('_')&&!['queries','id'].includes(k)&&r[k]!==old?.[k])
  if(old&&changes.length){if(old.enrolled===undefined&&old._status==='Complete')r.enrolled='Legacy';if(r.enrolled==='Yes'&&!eligible(r))r.enrolled='No';r._verified=false;if(old._status==='Complete')r._status='Draft'}
  if(old&&!changes.length&&action==='Saved'&&old._status===r._status&&old._verified===r._verified)return true
  const log={t:now,u:me[1],a:action}
  const combineDraft=action==='Follow-up draft'&&old?._h?.at(-1)?.a===action&&old._h.at(-1).u===me[1]
  r._h=[...(combineDraft?old._h.slice(0,-1):old?._h||[]),...(changes.length?changes.map(k=>({...log,k,from:k==='ipd'?'Hidden':old?.[k],to:k==='ipd'?'Hidden':r[k]})):[log])]
- r._mod=now;r._modBy=me[1];r._ver=(old?._ver||0)+1
+ r._mod=now;r._modBy=me[1];r._ver=(old?._ver||0)+1;r._syncWrite=crypto.randomUUID()
  const copy=old?P.map(p=>p.id===r.id?r:p):[...P,r]
  P=copy;stage(r)
  Object.assign(rec,r);return true
@@ -1426,7 +1468,7 @@ function render(){
  if(!me){a.innerHTML=loginHtml();return}
  const [title,sub]=pages[view]
  const content=view in sections?formHtml():({home:()=>overview()+fuDashboard(),list:registry,queries,reports,audit,set:()=>box('<h2>Exports and backup</h2><div class=actions><button data-act=xlsx>Download Excel (.xlsx) · 17 editable sheets</button><button data-act=csv>Participant CSV</button><button data-act=fuCSV>Follow-up CSV</button></div>'+'<p>Study enrolment target: <b>'+target()+' participants</b></p>')+setHtml()+fuSettings()+teamHtml()+dashHtml()})[view]()
- a.innerHTML='<aside>'+brand+'<h3>ACS–PLR Study</h3>'+sidebarNav()+'<div class=account>'+button('<span class=avatar>' +esc(me[1].split(' ').map(w=>w[0]).join(''))+'</span><span><b>'+esc(me[1])+'</b><br><small>'+esc(me[2])+' · Log out</small></span>','logout')+'</div></aside><main><div class=top><button id=menu aria-label="Menu" data-do=menu>'+icon('menu')+'</button><div class=grow><h1>'+title+'</h1><p>'+sub+'</p></div><button id=sync class=tag data-do=sync>'+syncLabel()+'</button>'+(['home','list'].includes(view)?button('＋　Add participant','new','p'):'')+'</div>'+content+'</main>'
+ a.innerHTML='<aside>'+brand+'<h3>ACS–PLR Study</h3>'+sidebarNav()+'<div class=account>'+button('<span class=avatar>' +esc(me[1].split(' ').map(w=>w[0]).join(''))+'</span><span><b>'+esc(me[1])+'</b><br><small>'+esc(me[2])+' · Log out</small></span>','logout')+'</div></aside><main><div class=top><button id=menu aria-label="Menu" data-do=menu>'+icon('menu')+'</button><div class=grow><h1>'+title+'</h1><p>'+sub+'</p></div><button id=sync class=tag data-do=sync>'+syncLabel()+'</button>'+(['home','list'].includes(view)?button('＋　Add participant','new','p'):'')+'</div><div id=syncWarning class="box pale" role=status hidden></div>'+content+'</main>'
  if(cur){side();fuRefresh();const b=$('.steps .on');if(b)b.parentElement.scrollLeft=b.offsetLeft-b.parentElement.offsetLeft-50};updateState()
 }
 document.addEventListener('keydown',e=>{
@@ -1445,7 +1487,8 @@ document.addEventListener('click',e=>{
  if(a==='logout')return logout()
  if(a==='sync'){
   if(problem||pending.size){problem='';updateState();return flush()}
-  return location.reload()
+  if(remoteChanges.size)return location.reload()
+  return toast('All changes synced.')
  }
  if(a==='expand')expanded=!expanded
  if(a==='reverse')filters.reverse=!filters.reverse
