@@ -109,6 +109,25 @@ aside .account small{font-size:13px}
 #fuRanges td input{min-width:100px}
 @media(max-width:1100px){.fuTest{grid-template-columns:1fr 1fr;padding:10px 0}.fuTest b{grid-column:1/-1}}
 @media(max-width:550px){.fuTest>label:not(.chk){grid-column:1/-1}.fuSwitch button{padding:3px;font-size:1em}.fu{padding:8px}.fu .flex{flex-wrap:wrap}.fu .flex h2{min-width:160px}.fuTest input{max-width:100%}}
+
+/* Checklist input — large targets and a distinct unassessed state. */
+.rs-check-section{margin:14px 0 20px}
+.rs-check-head{display:flex;align-items:baseline;gap:12px;justify-content:space-between;margin-bottom:9px}
+.rs-check-head h3{margin:0;font-size:1.05rem}
+.rs-check-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.rs-check-row{position:relative;display:flex;min-width:0;align-items:center;border:1px solid var(--bd);border-radius:8px;background:#fff;min-height:64px}
+.rs-check-row.rs-checked{background:#e5f5f1;border-color:#72bfb2}
+.rs-check-label{display:flex!important;align-items:center;gap:11px;margin:0!important;padding:11px 10px;min-width:0;flex:1;cursor:pointer}
+.rs-check-label span{min-width:0;overflow-wrap:anywhere;font-weight:600;line-height:1.25}
+.rs-check-label small{display:block!important;margin-top:4px;font-size:12px;font-weight:400}
+.rs-check-label input[type=checkbox]{width:25px;height:25px;min-height:25px;accent-color:var(--b);flex-shrink:0;cursor:pointer;margin:0}
+.rs-clear{align-self:flex-start;background:transparent!important;border:0!important;color:#637486!important;padding:3px 7px!important;min-height:25px!important;line-height:1.2;font-size:18px}
+.rs-check-foot{display:flex;justify-content:flex-end;margin-top:9px}
+.rs-check-foot button{font-size:13px;min-height:38px}
+.rs-direct button{min-height:43px}
+@media(min-width:1450px){.rs-check-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:1000px){.rs-check-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.rs-check-grid{grid-template-columns:1fr}.rs-check-foot button{width:100%}}
 </style></head><body>
 <div id="app"></div><div id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -464,7 +483,25 @@ function rsEdit(k){if(!cur)return;if(['timi','heart','syn'].includes(k)){cur['rs
 function rsSelect(k,label,items,p=cur){
  return '<div><label for="rs_'+k+'">'+label+'</label><select id="rs_'+k+'" data-k="'+k+'"><option value="">— Not recorded —</option>'+items.map(([v,l])=>'<option value="'+esc(v)+'" '+(String(p[k]??'')===String(v)?'selected':'')+'>'+esc(l)+'</option>').join('')+'</select></div>'
 }
-function rsYes(k,l){const alias=rsRF.find(x=>x[0]===k)?.[2],v=rsBinary(cur[k])??(alias?rsBinary(cur[alias]):null)??({t_knowncad:()=>rsCAD(cur),t_aspirin:()=>rsAspirin(cur),t_angina:()=>rsAngina(cur),hxang:()=>rsFirst(cur,'hxang','angina'),t_ant_lbbb:()=>rsFirst(cur,'t_ant_lbbb','ant')}[k]?.()??null);return rsSelect(k,l,[['Yes','Yes'],['No','No']],{[k]:v===1?'Yes':v===0?'No':''})}
+// The direct selection UI preserves Yes, No and not-assessed independently.
+function rsYesValue(p,k){
+ const alias=rsRF.find(x=>x[0]===k)?.[2]
+ return rsBinary(p[k])??(alias?rsBinary(p[alias]):null)??({t_knowncad:()=>rsCAD(p),t_aspirin:()=>rsAspirin(p),t_angina:()=>rsAngina(p),hxang:()=>rsFirst(p,'hxang','angina'),t_ant_lbbb:()=>rsFirst(p,'t_ant_lbbb','ant')}[k]?.()??null)
+}
+function rsYes(k,l){
+ const v=rsYesValue(cur,k)
+ return '<div><label>'+esc(l)+'</label><div class="yn rs-direct" role="group" aria-label="'+esc(l)+'">'+[['Yes',1],['No',0]].map(([label,n])=>'<button type="button" data-rs-pick="'+esc(k)+'|'+label+'" class="'+(v===n?'on':'')+'" aria-pressed="'+(v===n)+'">'+label+'</button>').join('')+'</div></div>'
+}
+const rsHistoryChecks=[['t_knowncad','Known CAD (coronary stenosis ≥50%)'],['t_aspirin','Aspirin use in past 7 days'],['t_angina','Severe angina (≥2 episodes in 24 h)'],['hxang','History of angina'],['t_ant_lbbb','Anterior STEMI or LBBB']]
+const rsCheckGroups={factors:rsRF.map(([k,l])=>[k,l]),history:rsHistoryChecks}
+function rsCheck(k,l){
+ const v=rsYesValue(cur,k),status=v===null?'Not assessed':v===1?'Present':'Absent'
+ return '<div class="rs-check-row'+(v===1?' rs-checked':'')+'"><label class="rs-check-label"><input type="checkbox" data-rs-check="'+esc(k)+'" '+(v===1?'checked':'')+' aria-describedby="rs_state_'+esc(k)+'"><span>'+esc(l)+'<small id="rs_state_'+esc(k)+'" class="'+(v===null?'mu':v===1?'ok':'mu')+'">'+status+'</small></span></label>'+(rsBinary(cur[k])!==null?'<button type="button" class="rs-clear" title="Clear this assessment" aria-label="Clear '+esc(l)+'" data-rs-clear="'+esc(k)+'">×</button>':'')+'</div>'
+}
+function rsCheckGroup(group,title){
+ const items=rsCheckGroups[group],missing=items.filter(([k])=>rsYesValue(cur,k)===null).length
+ return '<section class="rs-check-section"><div class="rs-check-head"><h3>'+title+'</h3><small class="mu">'+(items.length-missing)+'/'+items.length+' assessed</small></div><div class="rs-check-grid">'+items.map(([k,l])=>rsCheck(k,l)).join('')+'</div><div class="rs-check-foot"><button type="button" class="g" data-rs-confirm="'+group+'" '+(missing===0?'disabled':'')+'>Confirm remaining unchecked as No'+(missing?' ('+missing+')':'')+'</button></div></section>'
+}
 function rsDerived(label,v){return '<div><label>'+label+'</label><div class="pale box" style="padding:10px">'+(v===null?'Not recorded':esc(v))+'</div></div>'}
 function rsPreview(k,v,max,cat=''){
  const p=cur,stored=rsNumber(p[k],0,10000),manual=rsManual(p,k)
@@ -478,7 +515,8 @@ function rsRiskHtml(){
  const p=cur,st=p.acs==='STEMI',ua=['NSTEMI','UA'].includes(p.acs),g=rsClassic(p),t=rsTimi(p),h=rsHeart(p)
  const biom=rsElevated(p),ecg=rsST(p),uln=rsULN(p)
  let out='<div class=card><h2>GRACE — automatic in-hospital score</h2><p class=mu>Admission and lab values are reused automatically. Complete only missing findings. No manual total needed.</p><div class=grid>'+inp('age','Age (years)',{t:'number'})+inp('sbp','Systolic BP (mmHg)',{t:'number'})+inp('hr','Heart rate (bpm)',{t:'number'})+pick('killip','Killip class',['I','II','III','IV'])+inp('cr','Creatinine (mg/dL)',{t:'number'})+inp('trop','Admission troponin I (ng/mL)',{t:'number'})+rsYes('arrest','Cardiac arrest on admission')+rsYes('stdevg','ST deviation (override / confirm if missing)')+rsDerived('ST deviation used',ecg===null?null:ecg?'Yes':'No')+rsYes('elevtrop','Elevated biomarkers (optional override)')+rsDerived('Biomarker status used',biom===null?null:biom?'Elevated':'Not elevated')+'<div><label>Troponin assay upper limit (ng/mL)</label><input type="number" min="0.000000001" step="any" data-k="rs_trop_uln" value="'+esc(uln)+'"><small class=mu>Study default: 12. Verify assay units and upper reference limit against the laboratory report.</small></div></div>'+rsGraceResult(p)+'<p class=mu><a href="https://www.icmr.gov.in/icmrobject/uploads/STWs/1768823342_cardiology_1-4.pdf" target="_blank" rel="noopener noreferrer">Published GRACE scoring table (ICMR)</a> · ≤108 Low · 109–140 Intermediate · &gt;140 High. Research documentation only.</p><details><summary>Optional recorded / official GRACE 2.0 override</summary>'+ (rsManual(p,'grace')?'<p class=mu>Legacy recorded value preserved: '+esc(p.grace)+'. Check its method before analysis.</p>':'<p class=mu>Automatic points are saved. If the study requires official GRACE 2.0, enter its separate recorded value here; the original points remain available.</p>')+inp('grace','Recorded GRACE value (points)',{t:'number'})+(rsManual(p,'grace')&&g!==null?'<button type=button class=g data-rs-use="grace">Use automatic in-hospital score instead</button>':'')+' <a href="https://qxmd.com/calculate/calculator_262/grace" target="_blank" rel="noopener noreferrer">Open official GRACE 2.0 calculator ↗</a></details></div>'
- out+='<div class=card><h2>CAD risk factors and history</h2><p class=mu>Used by TIMI and HEART. Existing recorded history is reused. Leave unknown items blank, not No.</p><div class=grid>'+rsRF.map(([k,l])=>rsYes(k,l)).join('')+rsYes('t_knowncad','Known coronary stenosis ≥50%')+rsYes('t_aspirin','Aspirin in past 7 days')+rsYes('t_angina','≥2 angina episodes in 24 hours')+rsYes('hxang','History of angina')+rsYes('t_ant_lbbb','Anterior STEMI or LBBB')+inp('ttt','Time to treatment (STEMI, hours)',{t:'number'})+'</div></div>'
+ out+='<div class="card rs-check-card"><h2>CAD risk factors and history</h2><p class="mu">Tick the findings that are present. Untick to record No. After reviewing, confirm the remaining unchecked items as No; otherwise they stay not assessed.</p>'+rsCheckGroup('factors','CAD risk factors')+rsCheckGroup('history','History items')+'<div class=grid>'+inp('ttt','Time to treatment (STEMI, hours)',{t:'number'})+'</div></div>'
+
  out+='<div class=card><h2>TIMI '+(st?'STEMI':ua?'UA / NSTEMI':'')+'</h2><div class=grid>'
  if(st)out+=rsDerived('Age points',rsStParts(p)[0])+rsDerived('SBP points',rsStParts(p)[2])+rsDerived('Heart rate points',rsStParts(p)[3])+rsDerived('Killip points',rsStParts(p)[4])+inp('wt','Weight (kg)',{t:'number'})+rsDerived('Weight points',rsStParts(p)[5])+rsDerived('Diabetes / HTN / angina points',rsStParts(p)[1])+rsDerived('Anterior ST elevation or LBBB points',rsStParts(p)[6])+rsDerived('Treatment delay >4 hours points',rsStParts(p)[7])+rsYes('t_dmhtnang','Diabetes / HTN / angina (optional override)')+rsYes('t_time4','Treatment delay >4 hours (optional override)')
  else if(ua)out+=rsDerived('Age ≥65 points',rsUaParts(p)[0])+rsDerived('≥3 CAD risk factors points',rsUaParts(p)[1])+rsDerived('Known CAD points',rsUaParts(p)[2])+rsDerived('Recent aspirin points',rsUaParts(p)[3])+rsDerived('Severe angina points',rsUaParts(p)[4])+rsYes('t_stdevn','ST deviation ≥0.5 mm (confirm / override ECG)')+rsDerived('ST deviation points used',rsUaParts(p)[5])+rsDerived('Positive cardiac marker points',rsUaParts(p)[6])+rsYes('t_risk3','≥3 CAD risk factors (optional override)')+rsYes('t_marker','Positive marker (optional override)')
@@ -1136,8 +1174,31 @@ document.addEventListener('click',e=>{const t=e.target.closest('button,tr[data-o
  const a=d.act;if(!a)return;
  if(a==='fuCSV')return visitCSV(P);if(a==='xlsx')return xlsx();if(a==='csv')return csv();
  if(a==='bk')return dl('cdh-backup-'+new Date().toISOString().slice(0,10)+'.json',new Blob([JSON.stringify({v:1,patients:P})],{type:'application/json'}))});
+document.addEventListener('change',e=>{
+ const t=e.target,k=t.dataset.rsCheck
+ if(!cur||!k||!Object.values(rsCheckGroups).some(items=>items.some(([id])=>id===k)))return
+ cur[k]=t.checked?'Yes':'No';rsSync(cur);save();render()
+ document.querySelector('[data-rs-check="'+k+'"]')?.focus({preventScroll:true})
+})
 document.addEventListener('click',e=>{
  const t=e.target.closest('button');if(!cur||!t)return
+ if(t.dataset.rsPick){
+  const [k,label]=t.dataset.rsPick.split('|'),value=label==='Yes'?1:0
+  cur[k]=rsYesValue(cur,k)===value?'':label;rsEdit(k);save();render()
+  document.querySelector('[data-rs-pick="'+k+'|'+label+'"]')?.focus({preventScroll:true});return
+ }
+ if(t.dataset.rsConfirm){
+  const items=rsCheckGroups[t.dataset.rsConfirm];if(!items)return
+  const missing=items.filter(([k])=>rsYesValue(cur,k)===null)
+  if(!missing.length)return
+  for(const [k] of missing)cur[k]='No'
+  rsSync(cur);save();render();return
+ }
+ if(t.dataset.rsClear){
+  const k=t.dataset.rsClear
+  if(!Object.values(rsCheckGroups).some(items=>items.some(([id])=>id===k)))return
+  cur[k]='';rsSync(cur);save();render();return
+ }
  if(t.hasAttribute('data-rs-add')||t.hasAttribute('data-rs-remove')){
   const l=rsLesions(cur)
   if(t.hasAttribute('data-rs-add'))l.push({})
