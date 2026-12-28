@@ -36,6 +36,16 @@ button,.btn{font-weight:600;min-height:42px;background:white;transition:backgrou
 button:hover,tr.r:hover,.selected{background:#def6f3!important;color:#005e58!important}
 aside button{width:100%;border:none;background:none;color:white;text-align:left;font-weight:500;min-height:clamp(43px,5.6vh,62px);margin-bottom:5px;gap:17px;padding:0 14px}
 aside button.active{background:linear-gradient(110deg,#006769,#008680);font-weight:bold}
+aside .crf-parent{gap:10px;padding-left:14px;padding-right:9px}
+aside .crf-parent span{flex:1;min-width:0}
+aside .crf-chevron{margin-left:auto;transition:transform .16s}
+aside .crf-parent[aria-expanded="true"] .crf-chevron{transform:rotate(90deg)}
+aside .crf-parent.crf-current{background:#16334b;font-weight:600}
+aside .crf-submenu{margin:0 0 9px 23px;padding-left:8px;border-left:1px solid #39546b}
+aside .crf-submenu[hidden]{display:none!important}
+aside .crf-submenu button{gap:11px;padding:0 9px;min-height:42px;font-size:.92em;margin-bottom:3px}
+aside .crf-submenu svg{width:20px;height:20px}
+aside .crf-parent:focus-visible,aside .crf-submenu button:focus-visible{outline:2px solid #4ef4bc;outline-offset:-2px}
 .account{margin-top:auto;border-top:1px solid #455673;padding:12px 0}
 .avatar{background:#007570;border-radius:50%;padding:10px;color:white}
 main{max-width:1800px;padding:12px 1.35vw 28px;margin-left:var(--rail)}
@@ -1240,8 +1250,27 @@ function report(i){
  download('coded','Study ID|ACS|PLR|NLR|SIRI|Composite',a.map(p=>[p.sid,p.acs,calc(p).plr,calc(p).nlr,calc(p).siri,comp(p)]))
 }
 const sections={form:0,lab:2,risk:3,outcomes:5}
+const crfChildren=['lab','risk','outcomes']
+let crfOpen=false
+function sidebarNav(){
+ const parent='<button type="button" class="crf-parent '+(view==='form'?'active':crfChildren.includes(view)?'crf-current':'')+'" data-do="crf" aria-expanded="'+crfOpen+'" aria-controls="crf-submenu">'+icon('form')+'<span>Case report forms</span><svg class="crf-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>'
+ const children='<div id="crf-submenu" class="crf-submenu" '+(crfOpen?'':'hidden')+'>'+crfChildren.map(k=>button(icon(k)+'<span>'+pages[k][0]+'</span>','go:'+k,k===view?'active':'')).join('')+'</div>'
+ return Object.entries(pages).filter(([k])=>!crfChildren.includes(k)).map(([k,p])=>k==='form'?parent+children:button(icon(k)+(k==='home'?'Overview':p[0]),'go:'+k,k===view?'active':'')).join('')
+}
+function toggleCRF(){
+ const parent=$('[data-do=crf]'),submenu=$('#crf-submenu')
+ if(!parent||!submenu)return
+ if(view in sections){
+  crfOpen=!crfOpen;parent.setAttribute('aria-expanded',String(crfOpen));submenu.hidden=!crfOpen;return
+ }
+ const mobileOpen=$('aside')?.classList.contains('show')
+ go('form')
+ if(mobileOpen)$('aside')?.classList.add('show')
+}
 function go(v,s){
  if(dirty&&!save())return
+ if(!(v in sections))crfOpen=false
+ else if(v!==view)crfOpen=true
  view=v;filters={};chosen=page=0;step=s??sections[v]??0
  cur=null
  if(v in sections){cur=structuredClone(P.find(p=>p.id===current)||recent()[0]||null);current=cur?.id||''}
@@ -1252,7 +1281,7 @@ function render(){
  if(!me){a.innerHTML=loginHtml();return}
  const [title,sub]=pages[view]
  const content=view in sections?formHtml():({home:()=>overview()+fuDashboard(),list:registry,queries,reports,audit,set:()=>box('<h2>Exports and backup</h2><div class=actions><button data-act=xlsx>Download Excel (.xlsx) · 16 sheets</button><button data-act=csv>Participant CSV</button><button data-act=fuCSV>Follow-up CSV</button></div>'+(me[2]==='Administrator'?'<label>Enrolment target<input type=number min=1 data-set=target value="'+target()+'"></label>':''))+setHtml()+fuSettings()+teamHtml()+dashHtml()})[view]()
- a.innerHTML='<aside>'+brand+'<h3>ACS–PLR Study</h3>'+Object.entries(pages).map(([k,p])=>button(icon(k)+(k==='home'?'Overview':p[0]),'go:'+k,k===view?'active':'')).join('')+'<div class=account>'+button('<span class=avatar>' +esc(me[1].split(' ').map(w=>w[0]).join(''))+'</span><span><b>'+esc(me[1])+'</b><br><small>'+esc(me[2])+' · Log out</small></span>','logout')+'</div></aside><main><div class=top><button id=menu aria-label="Menu" data-do=menu>'+icon('menu')+'</button><div class=grow><h1>'+title+'</h1><p>'+sub+'</p></div><button id=sync class=tag data-do=sync>'+syncLabel()+'</button>'+(['home','list'].includes(view)?button('＋　Add participant','new','p'):'')+'</div>'+content+'</main>'
+ a.innerHTML='<aside>'+brand+'<h3>ACS–PLR Study</h3>'+sidebarNav()+'<div class=account>'+button('<span class=avatar>' +esc(me[1].split(' ').map(w=>w[0]).join(''))+'</span><span><b>'+esc(me[1])+'</b><br><small>'+esc(me[2])+' · Log out</small></span>','logout')+'</div></aside><main><div class=top><button id=menu aria-label="Menu" data-do=menu>'+icon('menu')+'</button><div class=grow><h1>'+title+'</h1><p>'+sub+'</p></div><button id=sync class=tag data-do=sync>'+syncLabel()+'</button>'+(['home','list'].includes(view)?button('＋　Add participant','new','p'):'')+'</div>'+content+'</main>'
  if(cur){side();fuRefresh();const b=$('.steps .on');if(b)b.parentElement.scrollLeft=b.offsetLeft-b.parentElement.offsetLeft-50};updateState()
 }
 document.addEventListener('keydown',e=>{
@@ -1266,6 +1295,7 @@ document.addEventListener('click',e=>{
  const [a,b]=t.dataset.do.split(/:(.*)/)
  if(a==='menu')return $('aside').classList.add('show')
  if(a==='cancel')return $('dialog').close()
+ if(a==='crf')return toggleCRF()
  if(a==='go')return go(b)
  if(a==='logout')return logout()
  if(a==='sync'){
