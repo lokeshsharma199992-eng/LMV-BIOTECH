@@ -1070,7 +1070,7 @@ async function xlsx(records=P){
  try{
  toast('Preparing 17-sheet editable Excel workbook…')
  const data=records.map(studyData)
- const size=Math.max(300,data.length),slots=data.reduce((m,p)=>Math.max(m,p.mapped[11].length),5)
+ const size=Math.max(target(),data.length),slots=data.reduce((m,p)=>Math.max(m,p.mapped[11].length),5)
  const end=size*slots+1
  const encoded=Uint8Array.from(atob(studyTemplate),c=>c.charCodeAt(0))
  const parts=await new Response(new Blob([encoded]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
@@ -1186,7 +1186,9 @@ const values=a=>a.map(p=>calc(p).plr).filter(Number.isFinite).sort((a,b)=>a-b)
 const median=a=>a.length?((a[Math.floor(a.length/2)]+a[Math.floor((a.length-1)/2)])/2).toFixed(1):'—'
 const recent=()=>[...P].sort((a,b)=>(b._mod||'').localeCompare(a._mod||''))
 const participant=p=>button(show(p.sid)==='—'?'Untitled':show(p.sid),'open:'+p.id,'link')
-const pct=n=>Number((100*n/target()).toFixed(1))+'%',target=()=>Math.max(1,parseInt(ld('target',200))||200)
+// Approved study sample size: one shared target for all devices; do not read outdated per-browser target settings.
+const STUDY_TARGET=300
+const pct=n=>Number((100*n/target()).toFixed(1))+'%',target=()=>STUDY_TARGET
 const affected=a=>a.filter(p=>comp(p)==='Yes').length
 function summary(){
  return '<div class=summary>'+button(P.length+' study records','go:list','link')+' · '+P.filter(p=>p._status==='Draft').length+' drafts · '+P.filter(p=>p._status==='Complete').length+' complete <span class=grow></span>'+button('Backup & settings','go:set','link')+'</div>'
@@ -1368,7 +1370,7 @@ function render(){
  const a=$('#app')
  if(!me){a.innerHTML=loginHtml();return}
  const [title,sub]=pages[view]
- const content=view in sections?formHtml():({home:()=>overview()+fuDashboard(),list:registry,queries,reports,audit,set:()=>box('<h2>Exports and backup</h2><div class=actions><button data-act=xlsx>Download Excel (.xlsx) · 17 editable sheets</button><button data-act=csv>Participant CSV</button><button data-act=fuCSV>Follow-up CSV</button></div>'+(me[2]==='Administrator'?'<label>Enrolment target<input type=number min=1 data-set=target value="'+target()+'"></label>':''))+setHtml()+fuSettings()+teamHtml()+dashHtml()})[view]()
+ const content=view in sections?formHtml():({home:()=>overview()+fuDashboard(),list:registry,queries,reports,audit,set:()=>box('<h2>Exports and backup</h2><div class=actions><button data-act=xlsx>Download Excel (.xlsx) · 17 editable sheets</button><button data-act=csv>Participant CSV</button><button data-act=fuCSV>Follow-up CSV</button></div>'+'<p>Study enrolment target: <b>'+target()+' participants</b></p>')+setHtml()+fuSettings()+teamHtml()+dashHtml()})[view]()
  a.innerHTML='<aside>'+brand+'<h3>ACS–PLR Study</h3>'+sidebarNav()+'<div class=account>'+button('<span class=avatar>' +esc(me[1].split(' ').map(w=>w[0]).join(''))+'</span><span><b>'+esc(me[1])+'</b><br><small>'+esc(me[2])+' · Log out</small></span>','logout')+'</div></aside><main><div class=top><button id=menu aria-label="Menu" data-do=menu>'+icon('menu')+'</button><div class=grow><h1>'+title+'</h1><p>'+sub+'</p></div><button id=sync class=tag data-do=sync>'+syncLabel()+'</button>'+(['home','list'].includes(view)?button('＋　Add participant','new','p'):'')+'</div>'+content+'</main>'
  if(cur){side();fuRefresh();const b=$('.steps .on');if(b)b.parentElement.scrollLeft=b.offsetLeft-b.parentElement.offsetLeft-50};updateState()
 }
