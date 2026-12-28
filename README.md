@@ -8,6 +8,22 @@ Digitizes the study's Clinical Proforma / Case Record Form (Annexure C) for use 
 three researchers (Lokesh Sharma — Administrator; Vishal Vasita and Megh Patel —
 Researchers).
 
+## Local edition
+
+This is the PIN-based browser version. Keep it separate from the shared Supabase application. The code and Git bundle contain no patient database.
+
+Before replacing a local copy, download a JSON backup in the old app under Settings & Backup. Store it securely. Use the same browser profile and site address, including protocol and port. Opening a downloaded HTML file under a different path may show separate storage. If the registry looks empty, return to the original address and check the profile before adding participants. To move records, review the merge prompt under Backup & restore. The newer modification time wins for a matching internal ID. Check the resulting count and study IDs.
+
+## Using the redesigned workspace
+
+- Overview shows all saved records and drafts separately from enrolment. Completed legacy records count toward enrolment. Legacy drafts remain in Participants. The default target of 200 is editable by the administrator.
+- Participants supports search, filtering, sorting, pagination and an expanded clinical table. New registrations can be saved as drafts. The registration checklist follows the visual example. Confirm age and timing requirements against the approved protocol before use.
+- All eight original form sections remain accessible. Editing clinical fields returns a completed record to draft and clears verification. After review, complete the record again before verification.
+- Use the participant selector in Lab results, Risk scores or Outcomes. Enter absolute CBC counts per microlitre, as in the original file. SYNTAX is recorded under PCI.
+- Data queries are local. Replies do not send messages. The audit view reads local history and is not tamper-proof. Older entries may lack field-level details.
+- Reports include drafts by default. Select Enrolled, Complete or Verified to narrow the cohort. Use Print / PDF to save a report via the browser. Planned statistical analyses are placeholders.
+- Excel export requires the ExcelJS script to load from the CDN. JSON is the complete record backup, including query history. Avoid editing in multiple tabs.
+
 ## What it does
 
 - 8-step guided CRF entry matching the paper form section by section, with
@@ -42,12 +58,11 @@ Researchers).
 
 ## Running it
 
-This is a single self-contained HTML file (`index.html`) — no build step, no
-server required for basic use.
+Open index.html in a modern browser for local testing. No build step is required. To recreate the repository from the Git bundle, run the following command in the folder containing the bundle.
 
-- **Locally:** open `index.html` in a browser.
-- **GitHub Pages:** enable Pages for this repo (Settings → Pages → deploy from
-  `main` branch, root), then open the published URL.
+```sh
+git clone clinical-data-hub.bundle clinical-data-hub
+```
 
 ## License
 
