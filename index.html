@@ -968,8 +968,8 @@ function keyStudyRows(records){
  })
  return {cols,rows}
 }
-function appendKeyStudySheet(parts,records){
- const {cols,rows}=keyStudyRows(records),name='Key_Study_Data',last=sheetCol(cols.length-1),end=Math.max(2,rows.length+1),rid='RKeyStudyData16'
+function appendKeyStudySheet(parts,records,summary=keyStudyRows(records)){
+ const {cols,rows}=summary,name='Key_Study_Data',last=sheetCol(cols.length-1),end=Math.max(2,rows.length+1),rid='RKeyStudyData16'
  const header='<x:row r="1" ht="34" customHeight="1">'+cols.map(([n],j)=>studyCell(sheetCol(j)+'1',17,n)).join('')+'</x:row>'
  const data=rows.map((row,i)=>'<x:row r="'+(i+2)+'" ht="19" customHeight="1">'+row.map((v,j)=>studyCell(sheetCol(j)+(i+2),cols[j][6]||21,v)).join('')+'</x:row>').join('')
  parts['xl/worksheets/sheet16.xml']='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheetPr><x:tabColor rgb="FF007872"/><x:pageSetUpPr fitToPage="1"/></x:sheetPr><x:dimension ref="A1:'+last+end+'"/><x:sheetViews><x:sheetView showGridLines="0" workbookViewId="0" zoomScale="90"><x:pane xSplit="1" ySplit="1" state="frozen" topLeftCell="B2" activePane="bottomRight"/><x:selection pane="bottomRight" activeCell="B2" sqref="B2"/></x:sheetView></x:sheetViews><x:sheetFormatPr defaultRowHeight="19"/><x:cols>'+cols.map((c,j)=>'<x:col min="'+(j+1)+'" max="'+(j+1)+'" width="'+c[3]+'" customWidth="1"/>').join('')+'</x:cols><x:sheetData>'+header+data+'</x:sheetData><x:autoFilter ref="A1:'+last+end+'"/><x:pageMargins left="0.25" right="0.25" top="0.35" bottom="0.4" header="0.15" footer="0.2"/><x:pageSetup orientation="landscape" paperSize="9" fitToWidth="0" fitToHeight="0"/></x:worksheet>'
@@ -983,9 +983,49 @@ function appendKeyStudySheet(parts,records){
  return cols.map(([n,l,u,w,read,coding])=>[name,n,l,coding||'Exported EDC value; blank = not recorded',u])
 }
 
+// Compact, editable research snapshot. Use the same values as Key_Study_Data,
+// and export only a coded study identifier (never IPD, name or phone).
+function appendPLRScoreSheet(parts,records,summary){
+ const name='PLR_Risk_Summary',rid='RPLRRiskSummary17',cols=[
+  ['Study_ID','Coded patient study ID','',23,'Study ID only; never hospital/IPD number'],
+  ['PLR','Admission platelet-to-lymphocyte ratio','ratio',17,'Platelet count divided by ALC; missing = blank'],
+  ['GRACE_score','Recorded or automatic GRACE points','points',20,'See GRACE_method on Key_Study_Data; verify score version'],
+  ['TIMI_score','TIMI points for the recorded ACS subtype','points',19,'See TIMI_model on Key_Study_Data; verify model'],
+  ['Residence','Recorded urban/rural residence','',21,'Urban / Rural; blank = not recorded']
+ ]
+ const indexes=cols.slice(0,4).map(([n])=>summary.cols.findIndex(c=>c[0]===n))
+ const end=Math.max(2,records.length+1)
+ const header='<x:row r="1" ht="30" customHeight="1">'+cols.map(([n],j)=>studyCell(sheetCol(j)+'1',17,n)).join('')+'</x:row>'
+ const data=records.map((p,i)=>{
+  const v=p.res==null?'':String(p.res).trim(),res=/^urban$/i.test(v)?'Urban':/^rural$/i.test(v)?'Rural':v
+  return '<x:row r="'+(i+2)+'" ht="19" customHeight="1">'+[...indexes.map(j=>summary.rows[i][j]),res].map((v,j)=>studyCell(sheetCol(j)+(i+2),j===1?27:21,v)).join('')+'</x:row>'
+ }).join('')
+ parts['xl/worksheets/sheet17.xml']='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheetPr><x:tabColor rgb="FF007872"/><x:pageSetUpPr fitToPage="1"/></x:sheetPr><x:dimension ref="A1:E'+end+'"/><x:sheetViews><x:sheetView showGridLines="0" workbookViewId="0" zoomScale="100"><x:pane xSplit="1" ySplit="1" state="frozen" topLeftCell="B2" activePane="bottomRight"/><x:selection pane="bottomRight" activeCell="B2" sqref="B2"/></x:sheetView></x:sheetViews><x:sheetFormatPr defaultRowHeight="19"/><x:cols>'+cols.map((c,j)=>'<x:col min="'+(j+1)+'" max="'+(j+1)+'" width="'+c[3]+'" customWidth="1"/>').join('')+'</x:cols><x:sheetData>'+header+data+'</x:sheetData><x:autoFilter ref="A1:E'+end+'"/><x:pageMargins left="0.35" right="0.35" top="0.45" bottom="0.45" header="0.15" footer="0.2"/><x:pageSetup orientation="portrait" paperSize="9" fitToWidth="1" fitToHeight="0"/></x:worksheet>'
+ parts['xl/workbook.xml']=parts['xl/workbook.xml'].replace('</x:sheets>','<x:sheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" name="'+name+'" sheetId="17" r:id="'+rid+'"/></x:sheets>')
+ parts['xl/_rels/workbook.xml.rels']=parts['xl/_rels/workbook.xml.rels'].replace('</Relationships>','<Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet17.xml" Id="'+rid+'"/></Relationships>')
+ parts['[Content_Types].xml']=parts['[Content_Types].xml'].replace('</Types>','<Override PartName="/xl/worksheets/sheet17.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+ const empty='<x:row r="20" ht="16" customHeight="1"><x:c r="A20" s="2"/><x:c r="B20" s="2"/><x:c r="C20" s="2"/></x:row>'
+ parts['xl/worksheets/sheet1.xml']=parts['xl/worksheets/sheet1.xml'].replace(empty,'<x:row r="20" ht="64" customHeight="1"><x:c r="A20" s="2"/>'+studyCell('B20',8,'11   PLR risk summary')+studyCell('C20',6,'PLR_Risk_Summary contains five editable columns: Study ID, admission PLR, GRACE points, TIMI points and residence. Values-only export of the selected patients; no dummy records. For score model details and enrolment, use Key_Study_Data. Excel edits do not modify the website or automatically refresh snapshot sheets; re-export for current EDC data.')+'</x:row>')
+ return cols.map(([n,l,u,w,code])=>[name,n,l,code,u])
+}
+// The workbook is intended to be edited offline. Remove worksheet and workbook
+// restrictions and unlock every cell format while retaining formulas and styling.
+function unlockStudyWorkbook(parts){
+ for(const path of Object.keys(parts)){
+  if(/^xl\/worksheets\/sheet\d+\.xml$/.test(path)){
+   parts[path]=parts[path].replace(/<x:sheetProtection\b[^>]*(?:\/>|>[\s\S]*?<\/x:sheetProtection>)/g,'')
+  }
+ }
+ parts['xl/workbook.xml']=parts['xl/workbook.xml'].replace(/<x:workbookProtection\b[^>]*(?:\/>|>[\s\S]*?<\/x:workbookProtection>)/g,'')
+ parts['xl/styles.xml']=parts['xl/styles.xml'].replace(/<x:cellXfs\b[^>]*>[\s\S]*?<\/x:cellXfs>/,block=>block.replace(/<x:xf\b([^>]*?)(?:\/>|>([\s\S]*?)<\/x:xf>)/g,(whole,attrs,inner='')=>'<x:xf'+attrs.replace(/\sapplyProtection="[^"]*"/g,'')+' applyProtection="1">'+inner.replace(/<x:protection\b[^>]*(?:\/>|>[\s\S]*?<\/x:protection>)/g,'')+'<x:protection locked="0" hidden="0"/></x:xf>'))
+ parts['xl/worksheets/sheet1.xml']=parts['xl/worksheets/sheet1.xml']
+  .replace('Pale yellow cells are editable.','All worksheets and cells are editable. Pale yellow indicates normal data-entry fields.')
+  .replace('Mint cells contain protected formulas.','Mint cells contain editable formulas. Changing formulas can affect dependent calculations; edit with care.')
+  .replace('Worksheet protection prevents accidental changes.','All worksheets are unprotected for offline editing. Keep an unedited export as a backup.')
+}
 async function xlsx(records=P){
  try{
- toast('Preparing 16-sheet Excel workbook…')
+ toast('Preparing 17-sheet editable Excel workbook…')
  const data=records.map(studyData)
  const size=Math.max(300,data.length),slots=data.reduce((m,p)=>Math.max(m,p.mapped[11].length),5)
  const end=size*slots+1
@@ -1044,15 +1084,17 @@ async function xlsx(records=P){
   }
   parts[key(i)]=before+rows.join('')+after
  }
- const keyDefinitions=appendKeyStudySheet(parts,records)
- const definitions=[...meta.Codebook.filter(x=>x[0]==='Followup').slice(20),...extraHeaders[6].slice(17).map((l,i)=>['Risk_Scores',['grace_original','grace_original_band','timi_mode','heart_mode','syntax_mode','syntax_proposed','syntax_band','syntax_dominance','syntax_lesions','troponin_uln','grace_method','grace_previous','grace_previous_band'][i],l,'Research only; original GRACE distinct from GRACE 2.0']),...keyDefinitions]
+ const summary=keyStudyRows(records)
+ const keyDefinitions=appendKeyStudySheet(parts,records,summary),simpleDefinitions=appendPLRScoreSheet(parts,records,summary)
+ const definitions=[...meta.Codebook.filter(x=>x[0]==='Followup').slice(20),...extraHeaders[6].slice(17).map((l,i)=>['Risk_Scores',['grace_original','grace_original_band','timi_mode','heart_mode','syntax_mode','syntax_proposed','syntax_band','syntax_dominance','syntax_lesions','troponin_uln','grace_method','grace_previous','grace_previous_band'][i],l,'Research only; original GRACE distinct from GRACE 2.0']),...keyDefinitions,...simpleDefinitions]
  parts[key(14)]=parts[key(14)].replace('</x:sheetData>',definitions.map((x,j)=>{
   const n=185+j
   return '<x:row r="'+n+'" ht="42" customHeight="1">'+[x[1],x[2],x[4]||'',x[3],x[0]].map((v,k)=>studyCell(sheetCol(k)+n,6,v)).join('')+'</x:row>'
  }).join('')+'</x:sheetData>').replace('A1:E184','A1:E'+(184+definitions.length))
+ unlockStudyWorkbook(parts)
  const blob=await packOffice(parts)
  dl('ACS_PLR_Study_'+new Date().toISOString().slice(0,10)+'.xlsx',blob)
- toast('Excel ready · '+data.length+' records · 16 sheets')
+ toast('Excel ready · '+data.length+' records · 17 editable sheets')
  }catch(err){console.error(err);toast('Excel export failed. Try an updated browser or use CSV.')}
 }
 
@@ -1233,7 +1275,7 @@ function audit(){
 function reports(){
  const a=reportRows=P.filter(p=>match('acs',p.acs)&&(!filters.group||(filters.group==='Enrolled'?enrolled(p):filters.group==='Verified'?p._verified:p._status===filters.group)))
  const c=counts(a)
- return box(filter('group','All records',['Enrolled','Draft','Complete','Verified'])+filter('acs','All ACS types',types)+button('Print / PDF','pdf','p')+button('Excel · 16 sheets','excel','p')+button('Export CSV','csv','p')+button('Follow-up CSV','fuCSV'),'filters pale')+'<div class=three>'+metric('N',a.length,'list')+metric('Median PLR',median(values(a)),'line')+metric('Patients with complications',affected(a),'outcomes')+'</div><div class=two>'+box('<h2>ACS subtypes (N = '+a.length+')</h2>'+c.map((n,i)=>'<div class="flex key"><span style="width:8em">'+type({acs:types[i]})+'</span><div class=grow><div style="height:29px;background:var(--b);width:'+n*100/Math.max(...c,1)+'%"></div></div>'+n+'</div>').join(''))+box('<h2>Study reports</h2>'+['Enrolment summary','Complication summary','Missing data report','Coded dataset · no IPD or names'].map((t,i)=>'<div class="flex key"><span class=grow>'+t+'</span>'+button('↓ CSV','report:'+i)+'</div>').join(''))+'</div>'+box('<h2>Planned analyses</h2>'+table('Analysis|Status',['ROC and Youden index','AUC comparison','Logistic regression'].map(t=>tr([t,badge('Pending')]))))
+ return box(filter('group','All records',['Enrolled','Draft','Complete','Verified'])+filter('acs','All ACS types',types)+button('Print / PDF','pdf','p')+button('Excel · 17 editable sheets','excel','p')+button('Export CSV','csv','p')+button('Follow-up CSV','fuCSV'),'filters pale')+'<div class=three>'+metric('N',a.length,'list')+metric('Median PLR',median(values(a)),'line')+metric('Patients with complications',affected(a),'outcomes')+'</div><div class=two>'+box('<h2>ACS subtypes (N = '+a.length+')</h2>'+c.map((n,i)=>'<div class="flex key"><span style="width:8em">'+type({acs:types[i]})+'</span><div class=grow><div style="height:29px;background:var(--b);width:'+n*100/Math.max(...c,1)+'%"></div></div>'+n+'</div>').join(''))+box('<h2>Study reports</h2>'+['Enrolment summary','Complication summary','Missing data report','Coded dataset · no IPD or names'].map((t,i)=>'<div class="flex key"><span class=grow>'+t+'</span>'+button('↓ CSV','report:'+i)+'</div>').join(''))+'</div>'+box('<h2>Planned analyses</h2>'+table('Analysis|Status',['ROC and Youden index','AUC comparison','Logistic regression'].map(t=>tr([t,badge('Pending')]))))
 }
 function dl(name,blob){
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
@@ -1280,7 +1322,7 @@ function render(){
  const a=$('#app')
  if(!me){a.innerHTML=loginHtml();return}
  const [title,sub]=pages[view]
- const content=view in sections?formHtml():({home:()=>overview()+fuDashboard(),list:registry,queries,reports,audit,set:()=>box('<h2>Exports and backup</h2><div class=actions><button data-act=xlsx>Download Excel (.xlsx) · 16 sheets</button><button data-act=csv>Participant CSV</button><button data-act=fuCSV>Follow-up CSV</button></div>'+(me[2]==='Administrator'?'<label>Enrolment target<input type=number min=1 data-set=target value="'+target()+'"></label>':''))+setHtml()+fuSettings()+teamHtml()+dashHtml()})[view]()
+ const content=view in sections?formHtml():({home:()=>overview()+fuDashboard(),list:registry,queries,reports,audit,set:()=>box('<h2>Exports and backup</h2><div class=actions><button data-act=xlsx>Download Excel (.xlsx) · 17 editable sheets</button><button data-act=csv>Participant CSV</button><button data-act=fuCSV>Follow-up CSV</button></div>'+(me[2]==='Administrator'?'<label>Enrolment target<input type=number min=1 data-set=target value="'+target()+'"></label>':''))+setHtml()+fuSettings()+teamHtml()+dashHtml()})[view]()
  a.innerHTML='<aside>'+brand+'<h3>ACS–PLR Study</h3>'+sidebarNav()+'<div class=account>'+button('<span class=avatar>' +esc(me[1].split(' ').map(w=>w[0]).join(''))+'</span><span><b>'+esc(me[1])+'</b><br><small>'+esc(me[2])+' · Log out</small></span>','logout')+'</div></aside><main><div class=top><button id=menu aria-label="Menu" data-do=menu>'+icon('menu')+'</button><div class=grow><h1>'+title+'</h1><p>'+sub+'</p></div><button id=sync class=tag data-do=sync>'+syncLabel()+'</button>'+(['home','list'].includes(view)?button('＋　Add participant','new','p'):'')+'</div>'+content+'</main>'
  if(cur){side();fuRefresh();const b=$('.steps .on');if(b)b.parentElement.scrollLeft=b.offsetLeft-b.parentElement.offsetLeft-50};updateState()
 }
