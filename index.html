@@ -88,9 +88,29 @@ input[type=radio]{width:20px;height:20px;min-height:20px}
 aside .account small{font-size:13px}
 @media(min-width:1200px){.steps button{clip-path:polygon(0 0,93% 0,100% 50%,93% 100%,0 100%,7% 50%);border-radius:0;padding-inline:15px}}
 .login form{padding:25px}.login label{display:block;margin:20px 0}.login button{width:100%}.login p{margin-top:12px}.login h2{font-size:1.6em}#sync{border:0}.login .mu{font-size:.93em}
+.fu summary,main summary{font-weight:700;cursor:pointer;padding:12px 0}
+.fu input[type=checkbox]{width:24px;height:24px;flex-shrink:0}
+.fu .chk{padding:7px;min-height:48px;cursor:pointer}
+.fu h3,.fu .grid,.fuFlags,.fuSwitch,.fuTest,.fu label{margin:10px 0}
+.fuSwitch,.fuTest{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fuSwitch button{height:55px;font-size:1.15em}
+.fuSwitch button.p:last-child{background:#a53923;border-color:#a53923}
+.fuNumbers>div{background:#ecf7f6;border:1px solid #c8e6df;padding:11px;border-radius:10px}
+.fuNumbers strong{display:block;font-size:1.38em}
+.fuFlags{display:flex;flex-wrap:wrap;gap:9px;font-size:.92em}
+.fuFlags span{padding:6px 8px;border:1px solid currentColor;border-radius:7px}
+.fu .choice{border:1px solid var(--bd);border-radius:8px;padding:0 5px}
+.fu .suggested{background:#fff2cd;border-color:#e5b954}
+.fuTest{grid-template-columns:1.25fr 110px 94px 1fr minmax(160px,.9fr);align-items:center;border-bottom:1px solid var(--bd)}
+.fuTest[hidden]{display:none}
+.fuTest>*{min-width:0}.fuTest label{margin:0}
+.fu .box,.fu p{overflow-wrap:anywhere}
+#fuRanges button{margin:14px 0 0}
+#fuRanges td input{min-width:100px}
+@media(max-width:1100px){.fuTest{grid-template-columns:1fr 1fr;padding:10px 0}.fuTest b{grid-column:1/-1}}
+@media(max-width:550px){.fuTest>label:not(.chk){grid-column:1/-1}.fuSwitch button{padding:3px;font-size:1em}.fu{padding:8px}.fu .flex{flex-wrap:wrap}.fu .flex h2{min-width:160px}.fuTest input{max-width:100%}}
 </style></head><body>
 <div id="app"></div><div id="toast"></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const SUPABASE_URL = 'https://xedhlecxczzwwtrqlosp.supabase.co';
@@ -382,21 +402,285 @@ function dashHtml(){if(!P.length)return '<div class=card>No records yet. The das
 function teamHtml(){const names=[...new Set([me[1],...P.map(p=>p._by),...P.flatMap(p=>(p._h||[]).map(h=>h.u))].filter(Boolean))];return '<div class=card><div class=wrap><table><tr><th>Researcher</th><th>Entered</th><th>Completed</th><th>Drafts</th><th>Verified</th><th>Last activity</th></tr>'+names.map(name=>{const u=[null,name];const m=P.filter(p=>p._by===u[1]),l=P.flatMap(p=>(p._h||[]).filter(h=>h.u===u[1])).map(h=>h.t).sort().pop();return '<tr><td>'+esc(u[1])+'</td><td>'+m.length+'</td><td>'+m.filter(p=>p._status==='Complete').length+'</td><td>'+m.filter(p=>p._status==='Draft').length+'</td><td>'+m.filter(p=>p._verified).length+'</td><td>'+(l?new Date(l).toLocaleString('en-IN'):'—')+'</td></tr>'}).join('')+'</table></div></div><div class=card><b>Recent edits</b>'+(P.flatMap(p=>(p._h||[]).map(h=>({...h,s:p.sid}))).sort((a,b)=>b.t<a.t?-1:1).slice(0,15).map(h=>'<div class=row><span style="width:150px">'+new Date(h.t).toLocaleString('en-IN')+'</span>'+esc(h.u)+' — '+esc(h.a)+' '+esc(h.s)+'</div>').join('')||'<span class=mu>No activity yet</span>')+'</div>'}
 function setHtml(){const adm=me[2]==='Administrator';return '<div class=card><b>Shared study records</b><p>Signed in with Supabase. Browser-only records from the PIN edition stay separate. No automatic imports.</p></div><div class=card><b>Backup</b><p>JSON contains the current study records and history. Keep exports private.</p><button data-act=bk>Download JSON backup</button></div>'+(adm?'<div class=card><b>Study settings (administrator)</b><div class=grid style="margin-top:8px"><div><label>Study ID prefix</label><input data-set=prefix value="'+esc(ld('prefix',P.some(p=>p.sid?.startsWith('CDH-'))?'CDH':'ACS'))+'"></div><div><label>BP category basis for suggestion</label><select data-set=bpbasis>'+['Systolic','Diastolic'].map(x=>'<option'+(ld('bpbasis','Systolic')===x?' selected':'')+'>'+x+'</option>').join('')+'</select></div></div></div>':'')}
 // ---- export
-function rowsOut(){return P.map(p=>({...p,_comp:comp(p),_stay:stay(p)}))}
-const DATEK=['denr','dadm','ddis','adate','invd','gvd'];
-async function xlsx(){if(!window.ExcelJS)return toast('Excel library did not load');const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('Master Database',{views:[{state:'frozen',ySplit:1,xSplit:1}]});
- const head=[...DICT.map(d=>d[1]),'PLR (formula)','NLR (formula)','SIRI (formula)','Hospital stay days (formula)','Primary composite','Entered by','Created','Last modified by','Last modified','Status','Verified'];
- ws.addRow(head).font={bold:true,color:{argb:'FFFFFFFF'}};ws.getRow(1).eachCell(c=>c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF0B5CAB'}});
- const L=k=>ws.getColumn(DICT.findIndex(d=>d[0]===k)+1).letter,n=DICT.length;
- P.forEach((p,i)=>{const r=i+2,c=calc(p),v=DICT.map(d=>{let x=p[d[0]];if(x===undefined||x==='')return null;if(DATEK.includes(d[0])){const t=new Date(x);return isNaN(t)?x:t}if(typeof x==='boolean')return x?'Yes':null;if(['age','dur','sbp','dbp','hr','spo2','anc','alc','neutp','lympp','mono','plt','wbc','bnp','trop','grace','timi','heart','syn','cont','ccu','cr','wt'].includes(d[0])&&N(x)!==null)return N(x);return x});
-  const row=ws.addRow([...v,{formula:`IF(OR(${L('alc')}${r}="",${L('plt')}${r}="",N(${L('alc')}${r})=0),"",${L('plt')}${r}/${L('alc')}${r})`,result:c.plr??''},{formula:`IF(OR(${L('alc')}${r}="",${L('anc')}${r}="",N(${L('alc')}${r})=0),"",${L('anc')}${r}/${L('alc')}${r})`,result:c.nlr??''},{formula:`IF(OR(${L('alc')}${r}="",${L('anc')}${r}="",${L('mono')}${r}="",N(${L('alc')}${r})=0),"",${L('anc')}${r}*${L('mono')}${r}/${L('alc')}${r})`,result:c.siri??''},{formula:`IF(OR(${L('dadm')}${r}="",${L('ddis')}${r}=""),"",${L('ddis')}${r}-${L('dadm')}${r})`,result:stay(p)??''},comp(p),p._by,p._created,p._modBy,p._mod,p._status,p._verified?'Yes':'No']);
-  DATEK.forEach(k=>row.getCell(DICT.findIndex(d=>d[0]===k)+1).numFmt='dd-mmm-yyyy');for(let j=n+1;j<=n+4;j++){row.getCell(j).numFmt='0.00';row.getCell(j).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFE8F1FB'}}}});
- ws.columns.forEach(c=>c.width=16);ws.autoFilter={from:{row:1,column:1},to:{row:1,column:head.length}};
- ws.addConditionalFormatting({ref:`A2:A${P.length+1}`,rules:[{type:'expression',formula:[`COUNTIF($A$2:$A$${P.length+1},A2)>1`],style:{fill:{type:'pattern',pattern:'solid',bgColor:{argb:'FFFFC7CE'}}}}]});
- const dd=wb.addWorksheet('Data Dictionary');dd.addRows([['Variable key','Column label'],...DICT,['PLR','Platelet ÷ ALC (/µL both)'],['NLR','ANC ÷ ALC'],['SIRI','(ANC × Monocyte) ÷ ALC'],['Stay','Discharge − admission date (days)'],['Composite','Yes if any of ischemia/HF/shock/VT-VF/stroke-TIA/death = Yes; No only if all No; else Incomplete'],['Blank cells','Not entered / not applicable — never zero'],['Exported',new Date().toISOString()],['Dataset version','CDH-1.0 · edits to this copy do not update the app']]);
- await dl('clinical-data-hub-'+new Date().toISOString().slice(0,10)+'.xlsx',new Blob([await wb.xlsx.writeBuffer()]))}
-function csv(records=P){const H=[...DICT.map(d=>d[1]),'PLR','NLR','SIRI','Stay days','Composite','Entered by','Status'];const e=x=>'"'+String(x??'').replace(/"/g,'""')+'"';
- const t=[H.map(e).join(','),...records.map(p=>{const c=calc(p);return[...DICT.map(d=>p[d[0]]===true?'Yes':p[d[0]]??''),c.plr??'',c.nlr??'',c.siri??'',stay(p)??'',comp(p),p._by,p._status].map(e).join(',')})].join('\r\n');dl('clinical-data-hub.csv',new Blob([t],{type:'text/csv'}))}
+// Follow-up data is held separately from baseline fields and CRF verification.
+const fuGroups=[
+ ['event','ACS complications','Heart failure|Cardiogenic shock|Reinfarction|Recurrent angina|Ventricular tachycardia/fibrillation|Atrial fibrillation|Heart block|Mechanical complication (septal rupture, acute MR, free wall rupture)|Pericarditis|LV thrombus|Stroke|Stent thrombosis|No-reflow|Major bleeding|Acute kidney injury|Death|Other'],
+ ['raise','Factors that may raise PLR','Acute or chronic infection|Sepsis|Inflammatory/autoimmune disease|Iron deficiency anaemia|Recent blood loss|Malignancy|Chronic kidney disease|Corticosteroids|Immunosuppressants|HIV or other immunodeficiency|Severe physiological stress|Malnutrition|Advanced age|Chemotherapy|Other'],
+ ['lower','Factors that may lower PLR','Heparin-induced thrombocytopenia|GP IIb/IIIa inhibitor use|Other drug-induced thrombocytopenia|Liver cirrhosis/hypersplenism|Dengue|Malaria|Immune thrombocytopenia|B12/folate deficiency|Bone marrow suppression|DIC|Viral infection with lymphocytosis|Lymphoproliferative disorder|Smoking|Other']
+].map(([k,label,s])=>[k,label,s.split('|')])
+const checks='Repeat CBC|ECG|Troponin|2D echo with LVEF|Vitals|Killip class|Renal function|Electrolytes|Peripheral smear|HIT evaluation if on heparin|Dengue/malaria tests if febrile|Liver function|Coagulation profile|Iron studies|CRP|Infection work-up|Medication review|Haemoglobin trend|Antithrombotic review'.split('|')
+const fuRanges={platelets:['Platelets',150000,450000],tlc:['Total leukocytes',4000,11000],lymph:['Lymphocytes (%)',20,44],alc:['ALC',900,3400]}
+const visitsOf=p=>p._lmvVisits||[], draftOf=p=>p._lmvDraft||{}, visitChron=(a,b)=>a.date.localeCompare(b.date)||a.modified.localeCompare(b.modified)
+const fuButton=(label,cmd,on=false)=>`<button type="button" data-fcmd="${cmd}" class="${on?'p':''}">${label}</button>`
+const getFuSettings=()=>ld('followup_ranges',{})
+const cutOf=()=>N(getFuSettings().cut)
+const bounds=k=>[N(getFuSettings()[k+'Min'])??fuRanges[k][1],N(getFuSettings()[k+'Max'])??fuRanges[k][2]]
+function fuSettings(){
+ const fields=Object.entries(fuRanges).map(([k,[name]])=>tr([name,...bounds(k).map((x,i)=>`<input type=number min=0 step=any required aria-label="${name} ${i?'upper':'lower'}" name="${k}${i?'Max':'Min'}" value="${x}">`)]) )
+ return box(`<form id="fuRanges"><h2>Follow-up reference ranges</h2><p class=mu>Saved for this browser. Counts in cells/µL. Leave the PLR cut-off empty until ROC analysis.</p>${table('Measure|Lower|Upper',fields)}<label>PLR cut-off<input type=number name=cut min=0 step=any placeholder="Unset" value="${cutOf()??''}"></label><button class=p>Save ranges</button><p role=status></p></form>`)
+}
+document.addEventListener('submit',e=>{
+ if(e.target.id!=='fuRanges')return
+ e.preventDefault()
+ const vals=Object.fromEntries(new FormData(e.target)),status=e.target.querySelector('p[role]')
+ if(Object.keys(fuRanges).some(k=>+vals[k+'Min']>=+vals[k+'Max'])||+vals.lymphMax>100||(vals.cut!==''&&+vals.cut<=0)){status.textContent='Check bounds and cut-off.';return}
+ if(sv('followup_ranges',vals))status.textContent='Saved in this browser.'
+})
+function fuCalc(p,f){
+ const base=calc(p).plr,plt=N(f.platelets),tlc=N(f.tlc),pct=N(f.lymph)
+ const derived=tlc!==null&&tlc>=0&&pct!==null&&pct>=0&&pct<=100?tlc*pct/100:null
+ const alc=N(f.direct)??derived
+ const plr=alc>0&&plt!==null&&plt>=0?plt/alc:null
+ const delta=plr!==null&&base!==null?plr-base:null
+ return {day:f.date&&p.dadm?Math.round((Date.parse(f.date)-Date.parse(p.dadm))/864e5):null,platelets:plt,tlc,lymph:pct,derived,alc,base,plr,delta,percent:delta!==null&&base>0?100*delta/base:null}
+}
+function fuFlags(m){
+ return Object.fromEntries(Object.keys(fuRanges).map(k=>{
+ const [lo,hi]=bounds(k),v=m[k]
+ return [k,v===null?'':v<0||k==='lymph'&&v>100?'Invalid':v<lo?'Low':v>hi?'High':'In range']
+ }))
+}
+function fuMeasures(p,f){
+ const m=fuCalc(p,f),flags=fuFlags(m),cut=cutOf(),arrow=m.delta===null?'':m.delta>0?'↑':m.delta<0?'↓':'→'
+ const status=m.plr===null?'':cut===null?'Cut-off unset':m.plr===cut?'At cut-off':m.plr>cut?'Above cut-off':'Below cut-off'
+ const values=[['Day since admission',m.day??'—'],['Calculated ALC',fmt(m.derived)],['ALC used',fmt(m.alc)],['Baseline PLR',fmt(m.base)],['Follow-up PLR',fmt(m.plr)],['Change',arrow+' '+fmt(m.delta)],['Change (%)',fmt(m.percent)]]
+ return `<div class="grid fuNumbers">${values.map(([k,v])=>`<div>${k}<strong>${v}</strong></div>`).join('')}</div><div class=fuFlags>${Object.entries(flags).map(([k,x])=>`<span class="${!x?'mu':x==='In range'?'ok':x==='High'?'warn':'bad'}">${fuRanges[k][0]} ${bounds(k).join('–')} · ${x||'Unrecorded'}</span>`).join('')}<span class="${cut===null||m.plr===null?'mu':m.plr>cut?'bad':m.plr===cut?'warn':'ok'}">PLR ${status} ${cut??''}</span></div>${f.status==='Normal'&&Object.values(flags).some(x=>x&&x!=='In range')?'<p class="bad card">Normal selected with a value outside the configured range. Check the report before submitting.</p>':''}${m.derived!==null&&m.alc!==m.derived?'<p class=warn>Reported ALC differs from calculated ALC. Reported ALC is used.</p>':''}`
+}
+function fuInput(f,k,label,t='text'){
+ const v=f[k]??''
+ return `<label>${label}${Array.isArray(t)?`<select data-fu="${k}"><option value="">Select</option>${opts(t,v)}</select>`:`<input data-fu="${k}" type="${t}" ${t==='number'?'min=0 step=any inputmode=decimal':''} value="${esc(v)}">`}</label>`
+}
+const fuTick=(f,k,label)=>`<label class="chk"><input type=checkbox data-fu="${k}" ${f[k]===1?'checked':''}>${label}</label>`
+function fuAbnormal(f){
+ return fuGroups.map(([k,title,items])=>`<details open class="box fuGroup"><summary>${title}</summary><input type=search placeholder="Search ${title.toLowerCase()}" data-find="${k}"><div class=grid>${items.map((label,i)=>`<div class=choice data-item="${k+i}">${fuTick(f,k+i,label+(['Sepsis','Chemotherapy'].includes(label)?' — effect on PLR can vary':''))}</div>`).join('')}</div>${fuInput(f,k+'Text','Other details')}${fuTick(f,k+'Reviewed','I assessed this list. Code the remaining items as No.')}</details>`).join('')
+}
+function fuAssess(f){
+ return `<details class=box open><summary>Further assessment</summary><p class=mu>Optional research documentation. The investigator selects items. No diagnosis or treatment decision is generated.</p>${checks.map((title,i)=>`<div class="fuTest" data-test="${i}"><b>${title}</b>${fuTick(f,'a'+i,'Advised')}${fuTick(f,'d'+i,'Done')}${fuInput(f,'r'+i,'Result')}${fuInput(f,'dt'+i,'Date','date')}</div>`).join('')}</details>`
+}
+function fuSuggestions(p,f){
+ const flags=fuFlags(fuCalc(p,f)),tests=[0,1,2,3,4,5,6,7],hints=[]
+ if(flags.platelets==='Low'){tests.push(8,9,10,11,12);hints.push('lower0','lower1','lower2','lower3','lower4','lower5','lower6','lower7','lower8','lower9')}
+ if(flags.platelets==='High'){tests.push(13,14,15);hints.push('raise0','raise2','raise3','raise4')}
+ if(flags.alc==='Low'){tests.push(14,15,16);hints.push('raise0','raise7','raise8','raise9','raise10')}
+ if(flags.alc==='High')hints.push('lower10','lower11')
+ if(f.status==='Abnormal'&&f.event13===1)tests.push(17,12,18)
+ document.querySelectorAll('[data-test]').forEach(el=>{
+ const i=+el.dataset.test
+ el.hidden=!tests.includes(i)&&!['a','d','r','dt'].some(k=>f[k+i]!=null&&f[k+i]!=='')
+ })
+ document.querySelectorAll('.choice').forEach(el=>el.classList.toggle('suggested',hints.includes(el.dataset.item)))
+}
+const hasTicks=(f,k)=>fuGroups.find(x=>x[0]===k)[2].some((_,i)=>f[k+i]===1)
+const fuAny=(f,k)=>f.status!=='Abnormal'?(k==='event'&&f.noEvent===1?0:null):hasTicks(f,k)?1:f[k+'Reviewed']===1?0:null
+const confounded=f=>[fuAny(f,'raise'),fuAny(f,'lower')].includes(1)?1:fuAny(f,'raise')===0&&fuAny(f,'lower')===0?0:null
+function fuTimeline(p){
+ const a=[...visitsOf(p)].sort(visitChron)
+ if(!a.length)return '<p class=mu>No submitted visits yet.</p>'
+ const points=[['Admission',calc(p).plr],...a.map(v=>[v.date,fuCalc(p,v).plr])].filter(x=>x[1]!==null)
+ const max=Math.max(1,...points.map(x=>x[1])),coords=points.map((x,i)=>[40+500*i/Math.max(1,points.length-1),120-92*x[1]/max])
+ const graph=points.length?`<svg role=img aria-label="PLR in visit order" viewBox="0 0 580 154" style="width:100%;max-width:800px"><path d="M40 10V120H550" stroke="#bbc9da" fill=none/><polyline points="${coords.map(c=>c.join(',')).join(' ')}" stroke="#007773" stroke-width="3" fill="none"/>${coords.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r=5 fill="#007773"><title>${points[i][0]} · ${fmt(points[i][1])}</title></circle>${points.length<8||i===0||i===points.length-1?`<text text-anchor="middle" x="${x}" y="${y-10}" font-size="12">${fmt(points[i][1],1)}</text><text text-anchor="middle" x="${x}" y="140" font-size="11">${points[i][0]}</text>`:''}`).join('')}</svg>`:''
+ return graph+table('Visit date|Type|Report|PLR|Factors|History|Review',a.map(v=>tr([show(v.date),show(v.visit),show(v.status),fmt(fuCalc(p,v).plr),confounded(v)?'Flagged':confounded(v)===0?'None':'—',fuButton('v'+(1+(v.history||[]).length),'history:'+v.id),fuButton('View / edit','edit:'+v.id)])))
+}
+function followup(p){
+ const f=draftOf(p)
+ return `<section id=fuPanel class="box fu"><div class=flex><h2 class=grow>Follow-up · ${show(p.sid)}</h2>${fuButton('Follow-up CSV','download')}</div><details open><summary>Timeline and PLR trend</summary>${fuTimeline(p)}</details>
+ <h3>${f.id?'Draft · '+(visitsOf(p).some(v=>v.id===f.id)?'Editing visit':'New visit'):'New visit'}</h3><p class=mu>Drafts autosave. Submit each visit separately from CRF completion. Admission is day 0. Use cells/µL for absolute counts. Do not enter personal identifiers.</p>
+ <div class=grid>${fuInput(f,'date','Visit date','date')}${fuInput(f,'visit','Visit type',['In-hospital','Discharge','OPD','Telephonic'])}</div>
+ <div class=fuSwitch>${['Normal','Abnormal'].map(x=>fuButton(x.toUpperCase(),x,f.status===x)).join('')}</div>
+ <div class=grid>${['platelets','tlc','lymph','direct'].map((k,i)=>fuInput(f,k,['Platelets','Total leukocyte count','Lymphocytes (%)','Reported ALC (optional override)'][i],'number')).join('')}</div>
+ <div id=fuMeasures>${fuMeasures(p,f)}</div>
+ ${f.status==='Abnormal'?'<p class=mu>Amber highlights items to review. Untouched boxes stay unassessed unless you confirm the list.</p>'+fuAbnormal(f):f.status==='Normal'?fuTick(f,'noEvent','ACS complications assessed and none observed'):''}
+ ${fuAssess(f)}
+ <div class=grid>${fuInput(f,'outcome','Outcome',['Improved','Unchanged','Worsened','Referred','Readmitted','Died'])}${fuInput(f,'next','Next follow-up','date')}</div>
+ <label>Investigator remarks<textarea rows=2 data-fu=remarks>${esc(f.remarks)}</textarea></label>
+ <div id=fuReview>${fuSummary(p,f)}</div><div role=alert id=fuError class=bad></div><div class=actions>${f.id?fuButton('Discard draft','discard'):''}${fuButton(f.status==='Normal'?'Complete normal visit':'Submit follow-up','submit',true)}</div></section>`
+}
+function fuSummary(p,f){
+ const m=fuCalc(p,f),selected=f.status==='Abnormal'?fuGroups.flatMap(([k,l,items])=>items.filter((x,i)=>f[k+i]===1).map(x=>x==='Other'?l+' · '+f[k+'Text']:x)):[]
+ return box(`<b>Visit summary</b><p>${show(f.date)} · ${show(f.visit)} · ${show(f.status)} · PLR ${fmt(m.plr)} · ${show(f.outcome)}</p><p>${esc(selected.join(', '))}</p>${checks.map((item,i)=>[f['a'+i]===1?'Advised':'',f['d'+i]===1?'Done':'',f['r'+i],f['dt'+i]].filter(Boolean).join(' · ')).map((s,i)=>s?'<p>'+checks[i]+' · '+esc(s)+'</p>':'').join('')}<p>Next visit · ${show(f.next)}</p><p>${esc(f.remarks)}</p>`,'pale')
+}
+function fuRefresh(){
+ if(!cur||!$('#fuPanel'))return
+ const f=draftOf(cur)
+ $('#fuError').textContent=''
+ $('#fuMeasures').innerHTML=fuMeasures(cur,f)
+ $('#fuReview').innerHTML=fuSummary(cur,f)
+ fuSuggestions(cur,f)
+}
+function putDraft(f,action='Follow-up draft'){
+ if(!cur||!me)return
+ if(f&&!f.id)f.id=crypto.randomUUID()
+ cur._lmvDraft=f||null
+ persist(cur,action)
+}
+function fuValidate(p,f){
+ if(!p.sid)return 'Record the Study ID first.'
+ if(!f.date||!f.visit||!f.status)return 'Select a date, visit type and blood report.'
+ if(p.dadm&&f.date<p.dadm||f.next&&f.next<f.date)return 'Check admission, visit and next follow-up dates.'
+ if(['platelets','tlc','lymph','direct'].some(k=>N(f[k])<0)||N(f.lymph)>100)return 'Check counts and percentages.'
+ if(f.status==='Abnormal'){
+ if(!fuGroups.some(([k])=>hasTicks(f,k))&&!f.remarks?.trim())return 'Select a finding or add a remark.'
+ if(fuGroups.some(([k,l,a])=>f[k+(a.length-1)]===1&&!f[k+'Text']?.trim()))return 'Specify the selected Other item.'
+ }
+ if(Object.entries(f).some(([k,x])=>k!=='id'&&typeof x==='string'&&(/\b\d{10,}\b|\S+@\S+\.\S+/.test(x))))return 'Remove contact details from the record.'
+}
+document.addEventListener('input',e=>{
+ const t=e.target
+ if(t.dataset.find){t.closest('details').querySelectorAll('.choice').forEach(x=>x.hidden=!x.textContent.toLowerCase().includes(t.value.toLowerCase()));return}
+ if(!t.dataset.fu||!cur)return
+ const f={...draftOf(cur)},k=t.dataset.fu
+ f[k]=t.type==='checkbox'?Number(t.checked):t.value
+ putDraft(f);fuRefresh()
+})
+document.addEventListener('click',e=>{
+ const btn=e.target.closest('[data-fcmd]')
+ if(!btn||!cur)return
+ const [cmd,id]=btn.dataset.fcmd.split(':'),v=visitsOf(cur).find(x=>x.id===id)
+ let f={...draftOf(cur)}
+ if(cmd==='download')return visitCSV([cur])
+ if(cmd==='history')return popup('<h2>Visit history</h2>'+[v,...(v.history||[]).slice().reverse()].map(x=>'<b>'+show(x.modified)+'</b>'+fuSummary(cur,x)).join('')+button('Close','cancel'),()=>{})
+ if(cmd==='edit'){
+ if(f.id&&f.id!==id)return toast('Submit or discard the current draft first.')
+ if(!f.id){const {history,...data}=v;putDraft({...data})}
+ }else if(cmd==='discard'){
+ if(!confirm('Discard this draft? Submitted visits will stay unchanged.'))return
+ putDraft(null,'Follow-up draft discarded')
+ }else if(cmd==='submit'){
+ const error=fuValidate(cur,f)
+ if(error){$('#fuError').textContent=error;return}
+ if(changed||problem)return toast('Resolve the sync warning first.')
+ const old=visitsOf(cur).find(x=>x.id===f.id)
+ if(f.status==='Abnormal')delete f.noEvent
+ if(f.status==='Normal')for(const k of Object.keys(f))if(/^(raise|lower|event)/.test(k))delete f[k]
+ f.modified=new Date().toISOString()
+ f.history=[]
+ if(old){const {history,...prev}=old;f.history=[...(history||[]),prev]}
+ cur._lmvVisits=old?visitsOf(cur).map(x=>x.id===f.id?f:x):[...visitsOf(cur),f]
+ putDraft(null,(old?'Follow-up revised ':'Follow-up submitted ')+f.date)
+ flush()
+ }else if(['Normal','Abnormal'].includes(cmd)){
+ if(cmd==='Normal'&&fuGroups.some(([k])=>hasTicks(f,k))&&!confirm('Submitting as Normal will omit the abnormal checklist selections. Continue?'))return
+ f.status=cmd;putDraft(f)
+ }
+ const y=scrollY
+ $('#fuPanel').outerHTML=followup(cur);fuRefresh()
+ if(cmd==='submit')$('#fuPanel').scrollIntoView();else scrollTo(0,y)
+})
+function fuDashboard(){
+ const today=new Date().toLocaleDateString('sv-SE')
+ const rows=P.flatMap(p=>visitsOf(p).map(f=>[p,f]))
+ const mean=g=>{const a=rows.filter(([,f])=>fuAny(f,'event')===g).map(([p,f])=>fuCalc(p,f).plr).filter(Number.isFinite);return a.length?fmt(a.reduce((u,v)=>u+v,0)/a.length)+' (n='+a.length+')':'—'}
+ const due=P.filter(p=>{const v=[...visitsOf(p)].sort(visitChron).at(-1);return draftOf(p).id||v?.next&&v.next<=today})
+ const flagged=P.filter(p=>visitsOf(p).some(f=>confounded(f)===1))
+ const freq=fuGroups[0][2].map((item,i)=>[item,rows.filter(([,f])=>f.status==='Abnormal'&&f['event'+i]===1).length]).filter(x=>x[1])
+ return box(`<h2>Follow-up</h2><div class=three>${metric('Normal visits',rows.filter(([,f])=>f.status==='Normal').length,'outcomes')}${metric('Abnormal visits',rows.filter(([,f])=>f.status==='Abnormal').length,'line')}${metric('Due or draft patients',due.length,'form')}</div>
+ <div class=two>${box('<b>Mean follow-up PLR</b><p>With complications · '+mean(1)+'</p><p>Without complications · '+mean(0)+'</p><small>Only visits with assessed complications and measured PLR.</small>','pale')}${box('<b>Complication frequency</b>'+table('Finding|Visits',freq.map(x=>tr(x)),'No reported events'))}</div>
+ <details><summary>Pending follow-ups (${due.length})</summary>${due.map(participant).join(' · ')}</details><details><summary>Participants with potential confounders (${flagged.length})</summary>${flagged.map(participant).join(' · ')}</details>`)
+}
+
+// Native Office Open XML export, with no CDN or server upload.
+function packOffice(parts){
+ const enc=new TextEncoder(),blocks=[],central=[]
+ const u16=x=>[x&255,x>>>8&255],u32=x=>[...u16(x),...u16(x>>>16)]
+ let offset=0,dirSize=0
+ for(const [name,xml] of Object.entries(parts)){
+  const bytes=enc.encode(xml),file=enc.encode(name)
+  let crc=-1
+  for(const b of bytes){crc^=b;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}
+  const header=[...u16(20),0,0,0,0,0,0,33,0,...u32(~crc),...u32(bytes.length),...u32(bytes.length),...u16(file.length),0,0]
+  const local=Uint8Array.from([80,75,3,4,...header,...file])
+  const dir=Uint8Array.from([80,75,1,2,20,0,...header,0,0,0,0,0,0,0,0,0,0,...u32(offset),...file])
+  blocks.push(local,bytes);central.push(dir);offset+=local.length+bytes.length;dirSize+=dir.length
+ }
+ const count=central.length
+ return new Blob([...blocks,...central,Uint8Array.from([80,75,5,6,0,0,0,0,...u16(count),...u16(count),...u32(dirSize),...u32(offset),0,0])],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
+}
+const coded=v=>v===true||v==='Yes'?1:v===false||v==='No'?0:v??''
+const cleanCell=x=>typeof x==='string'?x.replace(/[\w.+-]+@[\w.-]+\.[a-z]+/gi,'[redacted]').replace(/(?:\+?\d[ ()-]*){10,}/g,'[redacted]'):x
+function exportTables(records){
+ const study=DICT.filter(([k])=>!['ipd','inv','gvn','arr','moth','rsrc'].includes(k))
+ for(const k of ['t_age1','t_risk3','t_knowncad','t_aspirin','t_angina','t_stdevn','t_marker','t_dmhtnang','t_sbp100','t_hr100','t_wt67','t_ant_lbbb','t_time4'])study.push([k,'TIMI component '+k.slice(2)])
+ const fields=[...study,['plr','Admission PLR'],['nlr','Admission NLR'],['siri','Admission SIRI'],['stay','Hospital days'],['composite','Primary composite'],['crf_status','CRF status'],['verified','Verification'],['fu_count','Final visits'],['fu_factor','Any reported confounder']]
+ const header=fields.map(x=>x[0]),main=records.map(p=>{
+ const m=calc(p),a=visitsOf(p),groups=a.map(confounded)
+ return [...study.map(([k])=>{
+ const v=coded(p[k])
+ return k!=='sid'&&typeof v==='string'&&/^-?\d+(\.\d+)?$/.test(v)?Number(v):cleanCell(v)
+ }),m.plr,m.nlr,m.siri,stay(p),comp(p)==='Incomplete'?'':coded(comp(p)),p._status,coded(p._verified),a.length,groups.includes(1)?1:a.length&&groups.every(x=>x===0)?0:'']
+ })
+ let cols=['study_id','visit_date','visit_type','day','report','platelets','tlc','lymph_pct','reported_alc','calc_alc','alc_used','baseline_plr','follow_plr','delta','pct_change','complication','confounder','outcome','next_visit','remarks','revision','modified','no_event_confirmed']
+ let labels=cols.map(k=>k.replaceAll('_',' '))
+ for(const [k,l,items] of fuGroups){
+ items.forEach((x,i)=>{cols.push(k+i);labels.push(l+' / '+x)})
+ cols.push(k+'Text',k+'Reviewed');labels.push(l+' / Other details',l+' / List fully reviewed')
+ }
+ checks.forEach((x,i)=>{cols.push('a'+i,'d'+i,'r'+i,'dt'+i);labels.push(...['Advised','Done','Result','Date'].map(t=>x+' / '+t))})
+ const rows=records.flatMap(p=>[...visitsOf(p)].sort(visitChron).map(f=>{
+ const m=fuCalc(p,f)
+ let row=[p.sid,f.date,f.visit,m.day,f.status,m.platelets,m.tlc,m.lymph,N(f.direct),m.derived,m.alc,m.base,m.plr,m.delta,m.percent,fuAny(f,'event'),confounded(f),f.outcome,f.next,f.remarks,1+(f.history||[]).length,f.modified,f.noEvent]
+ for(const [k,l,items] of fuGroups){
+ for(let i=0;i<items.length;i++)row.push(f.status==='Abnormal'?f[k+i]??(f[k+'Reviewed']===1?0:''):'')
+ row.push(f[k+'Text'],f[k+'Reviewed'])
+ }
+ checks.forEach((x,i)=>row.push(f['a'+i],f['d'+i],f['r'+i],f['dt'+i]))
+ return row.map(cleanCell)
+ }))
+ return {Participants:[header,...main],Followup:[cols,...rows],Codebook:[['Sheet','Variable','Label','Rule'],...fields.map(([k,l])=>['Participants',k,l,'Binary fields use 1 Yes, 0 No, blank unassessed']),...cols.map((k,i)=>['Followup',k,labels[i],i>=22?'Checkboxes use 1 Yes, 0 No, blank unassessed':'Final visits only'])]}
+}
+function visitCSV(records){
+ const [hdr,...data]=exportTables(records).Followup
+ download('LMV-followups',hdr.join('|'),data)
+}
+function csv(records=P){
+ const [hdr,...data]=exportTables(records).Participants
+ download('LMV-participants',hdr.join('|'),data)
+}
+function xlsx(records=P){
+ try{
+ const parts={},tables=exportTables(records),list=Object.entries(tables)
+ const ss='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships',rels='http://schemas.openxmlformats.org/package/2006/relationships'
+ const col=n=>(n>=26?col(Math.floor(n/26)-1):'')+String.fromCharCode(65+n%26)
+ const files=(fn)=>list.map(([name],i)=>fn(name,i+1)).join('')
+ const mime='application/vnd.openxmlformats-officedocument.spreadsheetml.'
+ parts['[Content_Types].xml']=`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${mime}sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${mime}styles+xml"/>${files((n,i)=>`<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="${mime}worksheet+xml"/>`)}</Types>`
+ parts['_rels/.rels']=`<Relationships xmlns="${rels}"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`
+ parts['xl/workbook.xml']=`<workbook xmlns="${ss}" xmlns:r="${rel}"><sheets>${files((n,i)=>`<sheet name="${n}" sheetId="${i}" r:id="rId${i}"/>`)}</sheets></workbook>`
+ parts['xl/_rels/workbook.xml.rels']=`<Relationships xmlns="${rels}">${files((n,i)=>`<Relationship Id="rId${i}" Type="${rel}/worksheet" Target="worksheets/sheet${i}.xml"/>`)}<Relationship Id="style" Type="${rel}/styles" Target="styles.xml"/></Relationships>`
+ parts['xl/styles.xml']=`<styleSheet xmlns="${ss}"><fonts count="2"><font><sz val="10"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="10"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF007773"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
+ list.forEach(([name,rows],t)=>{
+ const n=rows[0].length
+ const body=rows.map((row,i)=>`<row r="${i+1}">`+row.map((v,j)=>{
+ const addr=col(j)+(i+1)
+ if(i&&t<2){
+  const cell=k=>col(rows[0].indexOf(k))+(i+1)
+  const k=rows[0][j]
+  const ratio=(a,b)=>'IF(AND(COUNT('+a+','+b+')=2,'+b+'>0,'+a+'>=0),'+a+'/'+b+',"")'
+  const delta=(a,b)=>'IF(COUNT('+a+','+b+')=2,'+a+'-'+b+',"")'
+  let formula=''
+  if(t===0){
+   if(k==='plr'||k==='nlr')formula=ratio(cell(k==='plr'?'plt':'anc'),cell('alc'))
+   if(k==='siri')formula='IF(COUNT('+cell('nlr')+','+cell('mono')+')=2,'+cell('nlr')+'*'+cell('mono')+',"")'
+   if(k==='composite'){const events=cell('o1')+':'+cell('o6');formula='IF(COUNTIF('+events+',1)>0,1,IF(COUNTIF('+events+',0)=6,0,""))'}
+  }else{
+   if(k==='calc_alc')formula='IF(COUNT(F'+(i+1)+':G'+(i+1)+')=2,F'+(i+1)+'*G'+(i+1)+'/100,"")'
+   if(k==='alc_used')formula='IF('+cell('reported_alc')+'<>"",'+cell('reported_alc')+','+cell('calc_alc')+')'
+   if(k==='follow_plr')formula=ratio(cell('platelets'),cell('alc_used'))
+   if(k==='delta')formula=delta(cell('follow_plr'),cell('baseline_plr'))
+   if(k==='pct_change')formula='IF(AND(COUNT('+cell('delta')+','+cell('baseline_plr')+')=2,'+cell('baseline_plr')+'>0),100*'+cell('delta')+'/'+cell('baseline_plr')+',"")'
+  }
+  if(formula)return '<c r="'+addr+'" t="'+(Number.isFinite(v)?'n':'str')+'"><f>'+esc(formula)+'</f><v>'+(Number.isFinite(v)?v:'')+'</v></c>'
+ }
+ if(v==null||v==='')return ''
+ if(typeof v==='number'&&Number.isFinite(v))return `<c r="${addr}"><v>${v}</v></c>`
+ const value=esc(String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').slice(0,32767))
+ return `<c r="${addr}" s="${i?0:1}" t="inlineStr"><is><t xml:space="preserve">${value}</t></is></c>`
+ }).join('')+'</row>').join('')
+ parts['xl/worksheets/sheet'+(t+1)+'.xml']=`<worksheet xmlns="${ss}"><sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="1" topLeftCell="B2" state="frozen" activePane="bottomRight"/></sheetView></sheetViews><cols><col min="1" max="${n}" width="${t===2?54:21}" customWidth="1"/></cols><sheetData>${body}</sheetData><autoFilter ref="A1:${col(n-1)}${rows.length}"/></worksheet>`
+ })
+ dl('LMV-ACS-PLR-'+new Date().toISOString().slice(0,10)+'.xlsx',packOffice(parts))
+ }catch(err){toast('Excel export failed. Use the two CSV downloads.')}
+}
+
 const pages={
  home:['Study overview','Admission PLR and in-hospital complications in ACS','M3 11L12 3L21 11V21H15V14H9V21H3Z'],
  list:['Participants','Participant registry','M15 21V19Q15 14 8 14T1 19V21M8 3A4 4 0 1 0 8 11A4 4 0 1 0 8 3M16 4Q23 7 16 11M18 15Q23 16 23 21'],
@@ -508,7 +792,8 @@ function formHtml(){
  let content=step===2?labs():step===5?outcomes():stepHtml()
  if(step===0)content+=box('<h2>Eligibility checklist</h2><div class=grid>'+checklist.map(([k,l])=>chk(k,l)).join('')+'</div>'+pick('acs','ACS subtype',types,1)+(enrolled(p)?'<b class=ok>Enrolled</b>':button('Enrol participant','enrol','p')))
  if(step===3)content=scores()+content
- return box('<label>Study participant<select id=participant>'+recent().map(x=>'<option value="'+esc(x.id)+'" '+(x.id===p.id?'selected':'')+'>'+show(x.sid)+'</option>').join('')+'</select></label><span>Age <b>'+show(p.age)+'</b></span><span>Sex <b>'+show(p.sex)+'</b></span><span>ACS type <b>'+type(p)+'</b></span>'+badge(status(p)),'person')+'<div class=steps>'+steps.map((l,i)=>button((i+1)+'　'+l,'step:'+i,i===step?'on':'')).join('')+'</div>'+box('<h2>'+['Eligibility and participant details','Admission (index hospitalization)','Admission CBC','Risk scores','Angiography and PCI','In-hospital follow-up','Medication and verification','Review record'][step]+'</h2><div id=form>'+content+'</div>'+(step===7?'':flagBox()))+'<div class=sticky>'+button('Close','go:list')+(step?button('Previous','step:'+(step-1)):'')+'<span class=grow id=saved>'+(dirty?'Save failed':'Autosave on')+'</span>'+button(({2:'Save results',3:'Save scores',5:'Save follow-up'})[step]||'Save draft','save')+(step===7?(me[2]==='Administrator'?button(p._verified?'Unverify':'Mark verified','verify'):'')+button('Complete record','done','p'):button('Continue to '+steps[step+1]+' →','step:'+(step+1),'p'))+'</div>'
+ if(step===7)content+=followup(p)
+ return box('<label>Study participant<select id=participant>'+recent().map(x=>'<option value="'+esc(x.id)+'" '+(x.id===p.id?'selected':'')+'>'+show(x.sid)+'</option>').join('')+'</select></label><span>Age <b>'+show(p.age)+'</b></span><span>Sex <b>'+show(p.sex)+'</b></span><span>ACS type <b>'+type(p)+'</b></span>'+badge(status(p)),'person')+'<div class=steps>'+steps.map((l,i)=>button((i+1)+'　'+l,'step:'+i,i===step?'on':'')).join('')+'</div>'+box('<h2>'+['Eligibility and participant details','Admission (index hospitalization)','Admission CBC','Risk scores','Angiography and PCI','In-hospital follow-up','Medication and verification','Review record · Confirmation'][step]+'</h2><div id=form>'+content+'</div>'+(step===7?'':flagBox()))+'<div class=sticky>'+button('Close','go:list')+(step?button('Previous','step:'+(step-1)):'')+'<span class=grow id=saved>'+(dirty?'Save failed':'Autosave on')+'</span>'+button(({2:'Save results',3:'Save scores',5:'Save follow-up'})[step]||'Save draft','save')+(step===7?(me[2]==='Administrator'?button(p._verified?'Unverify':'Mark verified','verify'):'')+button('Complete record','done','p'):button('Continue to '+steps[step+1]+' →','step:'+(step+1),'p'))+'</div>'
 }
 function persist(rec,action){
  if(!me)return false
@@ -517,7 +802,8 @@ function persist(rec,action){
  if(old&&changes.length){if(old.enrolled===undefined&&old._status==='Complete')r.enrolled='Legacy';if(r.enrolled==='Yes'&&!eligible(r))r.enrolled='No';r._verified=false;if(old._status==='Complete')r._status='Draft'}
  if(old&&!changes.length&&action==='Saved'&&old._status===r._status&&old._verified===r._verified)return true
  const log={t:now,u:me[1],a:action}
- r._h=[...(old?._h||[]),...(changes.length?changes.map(k=>({...log,k,from:k==='ipd'?'Hidden':old?.[k],to:k==='ipd'?'Hidden':r[k]})):[log])]
+ const combineDraft=action==='Follow-up draft'&&old?._h?.at(-1)?.a===action&&old._h.at(-1).u===me[1]
+ r._h=[...(combineDraft?old._h.slice(0,-1):old?._h||[]),...(changes.length?changes.map(k=>({...log,k,from:k==='ipd'?'Hidden':old?.[k],to:k==='ipd'?'Hidden':r[k]})):[log])]
  r._mod=now;r._modBy=me[1];r._ver=(old?._ver||0)+1
  const copy=old?P.map(p=>p.id===r.id?r:p):[...P,r]
  P=copy;stage(r)
@@ -571,13 +857,13 @@ function audit(){
 function reports(){
  const a=reportRows=P.filter(p=>match('acs',p.acs)&&(!filters.group||(filters.group==='Enrolled'?enrolled(p):filters.group==='Verified'?p._verified:p._status===filters.group)))
  const c=counts(a)
- return box(filter('group','All records',['Enrolled','Draft','Complete','Verified'])+filter('acs','All ACS types',types)+button('Print / PDF','pdf','p')+button('Export CSV','csv','p'),'filters pale')+'<div class=three>'+metric('N',a.length,'list')+metric('Median PLR',median(values(a)),'line')+metric('Patients with complications',affected(a),'outcomes')+'</div><div class=two>'+box('<h2>ACS subtypes (N = '+a.length+')</h2>'+c.map((n,i)=>'<div class="flex key"><span style="width:8em">'+type({acs:types[i]})+'</span><div class=grow><div style="height:29px;background:var(--b);width:'+n*100/Math.max(...c,1)+'%"></div></div>'+n+'</div>').join(''))+box('<h2>Study reports</h2>'+['Enrolment summary','Complication summary','Missing data report','Coded dataset · no IPD or names'].map((t,i)=>'<div class="flex key"><span class=grow>'+t+'</span>'+button('↓ CSV','report:'+i)+'</div>').join(''))+'</div>'+box('<h2>Planned analyses</h2>'+table('Analysis|Status',['ROC and Youden index','AUC comparison','Logistic regression'].map(t=>tr([t,badge('Pending')]))))
+ return box(filter('group','All records',['Enrolled','Draft','Complete','Verified'])+filter('acs','All ACS types',types)+button('Print / PDF','pdf','p')+button('Excel','excel','p')+button('Export CSV','csv','p')+button('Follow-up CSV','fuCSV'),'filters pale')+'<div class=three>'+metric('N',a.length,'list')+metric('Median PLR',median(values(a)),'line')+metric('Patients with complications',affected(a),'outcomes')+'</div><div class=two>'+box('<h2>ACS subtypes (N = '+a.length+')</h2>'+c.map((n,i)=>'<div class="flex key"><span style="width:8em">'+type({acs:types[i]})+'</span><div class=grow><div style="height:29px;background:var(--b);width:'+n*100/Math.max(...c,1)+'%"></div></div>'+n+'</div>').join(''))+box('<h2>Study reports</h2>'+['Enrolment summary','Complication summary','Missing data report','Coded dataset · no IPD or names'].map((t,i)=>'<div class="flex key"><span class=grow>'+t+'</span>'+button('↓ CSV','report:'+i)+'</div>').join(''))+'</div>'+box('<h2>Planned analyses</h2>'+table('Analysis|Status',['ROC and Youden index','AUC comparison','Logistic regression'].map(t=>tr([t,badge('Pending')]))))
 }
 function dl(name,blob){
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
 function download(name,headers,rows){
- const cell=v=>{let s=String(v??'');if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'}
+ const cell=v=>{let s=String(v??'');if(typeof v!=='number'&&/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'}
  dl(name+'.csv',new Blob(['\ufeff'+[headers.split('|'),...rows].map(row=>row.map(cell).join(',')).join('\r\n')],{type:'text/csv'}))
 }
 function report(i){
@@ -599,9 +885,9 @@ function render(){
  const a=$('#app')
  if(!me){a.innerHTML=loginHtml();return}
  const [title,sub]=pages[view]
- const content=view in sections?formHtml():({home:overview,list:registry,queries,reports,audit,set:()=>box('<h2>Exports and backup</h2><div class=actions><button data-act=xlsx>Excel · all records</button><button data-act=csv>CSV · all records</button></div>'+(me[2]==='Administrator'?'<label>Enrolment target<input type=number min=1 data-set=target value="'+target()+'"></label>':''))+setHtml()+teamHtml()+dashHtml()})[view]()
+ const content=view in sections?formHtml():({home:()=>overview()+fuDashboard(),list:registry,queries,reports,audit,set:()=>box('<h2>Exports and backup</h2><div class=actions><button data-act=xlsx>Download Excel (.xlsx)</button><button data-act=csv>Participant CSV</button><button data-act=fuCSV>Follow-up CSV</button></div>'+(me[2]==='Administrator'?'<label>Enrolment target<input type=number min=1 data-set=target value="'+target()+'"></label>':''))+setHtml()+fuSettings()+teamHtml()+dashHtml()})[view]()
  a.innerHTML='<aside>'+brand+'<h3>ACS–PLR Study</h3>'+Object.entries(pages).map(([k,p])=>button(icon(k)+(k==='home'?'Overview':p[0]),'go:'+k,k===view?'active':'')).join('')+'<div class=account>'+button('<span class=avatar>' +esc(me[1].split(' ').map(w=>w[0]).join(''))+'</span><span><b>'+esc(me[1])+'</b><br><small>'+esc(me[2])+' · Log out</small></span>','logout')+'</div></aside><main><div class=top><button id=menu aria-label="Menu" data-do=menu>'+icon('menu')+'</button><div class=grow><h1>'+title+'</h1><p>'+sub+'</p></div><button id=sync class=tag data-do=sync>'+syncLabel()+'</button>'+(['home','list'].includes(view)?button('＋　Add participant','new','p'):'')+'</div>'+content+'</main>'
- if(cur){side();const b=$('.steps .on');if(b)b.parentElement.scrollLeft=b.offsetLeft-b.parentElement.offsetLeft-50};updateState()
+ if(cur){side();fuRefresh();const b=$('.steps .on');if(b)b.parentElement.scrollLeft=b.offsetLeft-b.parentElement.offsetLeft-50};updateState()
 }
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape')$('aside')?.classList.remove('show')
@@ -633,6 +919,8 @@ document.addEventListener('click',e=>{
  if(['resolve','reopen','reply'].includes(a))return reply(a)
  if(a==='log')return download('history',logHeader,logRows.map(logCells))
  if(a==='pdf')return window.print()
+ if(a==='excel')return xlsx(reportRows)
+ if(a==='fuCSV')return visitCSV(reportRows)
  if(a==='csv')return csv(reportRows)
  if(a==='report')return report(b)
  if(a==='next'||a==='prev'){page+=a==='next'?1:-1;chosen=page*20}
@@ -658,7 +946,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button,tr[data-o
  if(d.filltimi){const[v,cat]=d.filltimi.split('|');cur.timi=v;if(cat)cur.timic=cat;save();return render()}
  if(d.fillheart2){const[v,cat]=d.fillheart2.split('|');cur.heart=v;cur.heartc=cat;save();return render()}
  const a=d.act;if(!a)return;
- if(a==='xlsx')return xlsx();if(a==='csv')return csv();
+ if(a==='fuCSV')return visitCSV(P);if(a==='xlsx')return xlsx();if(a==='csv')return csv();
  if(a==='bk')return dl('cdh-backup-'+new Date().toISOString().slice(0,10)+'.json',new Blob([JSON.stringify({v:1,patients:P})],{type:'application/json'}))});
 document.addEventListener('input',e=>{const t=e.target;
 
