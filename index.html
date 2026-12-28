@@ -87,15 +87,25 @@ input[type=radio]{width:20px;height:20px;min-height:20px}
 #form td input[type=radio]{cursor:pointer}
 aside .account small{font-size:13px}
 @media(min-width:1200px){.steps button{clip-path:polygon(0 0,93% 0,100% 50%,93% 100%,0 100%,7% 50%);border-radius:0;padding-inline:15px}}
+.login form{padding:25px}.login label{display:block;margin:20px 0}.login button{width:100%}.login p{margin-top:12px}.login h2{font-size:1.6em}#sync{border:0}.login .mu{font-size:.93em}
 </style></head><body>
 <div id="app"></div><div id="toast"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
+const SUPABASE_URL = 'https://xedhlecxczzwwtrqlosp.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_i5WG0sg5AsBUlPHBaVyW9g_Xpa-GjyQ';
+const SUPABASE_CONFIGURED = /^https:\/\/.+/.test(SUPABASE_URL) &&
+  !SUPABASE_URL.includes('YOUR_SUPABASE') &&
+  !!SUPABASE_ANON_KEY && !SUPABASE_ANON_KEY.includes('YOUR_SUPABASE');
+const authClient = (SUPABASE_CONFIGURED && window.supabase)
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ld=(k,d)=>{try{return JSON.parse(localStorage.getItem('cdh_'+k))??d}catch(e){return d}};
 const sv=(k,v)=>{try{localStorage.setItem('cdh_'+k,JSON.stringify(v));return true}catch(e){toast('Could not save to this browser');return false}};
 function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',2600)}
-const USERS=[['lokesh','Lokesh Sharma','Administrator'],['vishal','Vishal Vasita','Researcher'],['megh','Megh Patel','Researcher']];
 const N=v=>{const x=parseFloat(v);return isFinite(x)?x:null};
 const YN=['Yes','No'];
 const SYM=[['sy1','Chest pain / Discomfort'],['sy2','Dyspnea'],['sy3','Diaphoresis'],['sy4','Nausea / Vomiting'],['sy5','Syncope / Pre-syncope'],['sy6','Palpitations']];
@@ -155,33 +165,166 @@ const REQ=[['sid','Study ID'],['dadm','Date of admission'],['age','Age'],['sex',
 const fmt=(v,d=2)=>v===null||v===undefined?'—':(+v).toFixed(d);
 // ---- state
 let me=null,P=[],cur=null,step=0,view='list',q={s:'',acs:'',st:'',by:'',sort:'_mod',dir:-1};
-let snapshot=null
-function load(){
+let epoch=0, account=null, live=null, loginError='', busy=true
+let stamps=new Map(), pending=new Map(), saving=false, problem='', timer,changed=false
+function loginHtml(){
+ return '<main class=login>'+brand+'<form id=team class=card><h2>Clinical Data Hub</h2><p class=mu>ACS–PLR Study · Secure team sign-in</p>'+
+ (busy?'<p role=status>Checking study access…</p>':'<label>Email address<input required type=email autocomplete=username id=auth_email placeholder="name@organisation.com"></label><label>Password<input required type=password autocomplete=current-password id=auth_password placeholder="Enter your password"></label><button type=submit class=p data-auth-login="1" '+(!authClient?'disabled':'')+'>Sign in</button>')+
+ '<p id=auth_error class=bad role=alert>'+esc(loginError)+'</p></form><p class=mu>Use your existing Supabase study account. Access is managed by your study administrator.</p></main>'
+}
+function reset(){
+ epoch++
+ if(live)authClient.removeChannel(live)
+ live=null;clearTimeout(timer);pending.clear();stamps.clear()
+ saving=dirty=changed=false;problem='';account=me=cur=null;current=''
+ P=[];logRows=[];queryRows=[];reportRows=[];filters={}
+ document.querySelectorAll('dialog').forEach(d=>d.remove())
+ $('#toast').style.display='none'
+}
+function signedOut(message=''){
+ reset();loginError=message;busy=false;render()
+}
+function receive(payload){
+ if(!me)return
+ const row=payload.eventType==='DELETE'?payload.old:payload.new
+ if(!row?.id)return
+ const id=String(row.id)
+ if(pending.has(id)||stamps.get(id)===row.updated_at&&payload.eventType!=='DELETE')return
+ if(cur?.id===id){changed=true;updateState();return}
+ if(payload.eventType==='DELETE'){P=P.filter(p=>p.id!==id);stamps.delete(id)}
+ else if(row.record&&row.record.id===id){
+  stamps.set(id,row.updated_at);const i=P.findIndex(p=>p.id===id)
+  if(i<0)P.push(row.record);else P[i]=row.record
+ }
+ if(!cur&&!$('dialog')&&['home','list','reports'].includes(view)&&!document.activeElement.matches('input,select,textarea'))render()
+}
+async function startSession(user){
+ if(!user){if(account||busy)signedOut();return}
+ if(user.id===account)return
+ reset();account=user.id;const token=epoch
+ busy=true;loginError='';render()
  try{
-  snapshot=localStorage.getItem('cdh_pts')
-  const records=snapshot===null?[]:JSON.parse(snapshot)
-  if(!Array.isArray(records)||records.some(p=>!p||typeof p.id!=='string'))throw Error()
-  P=records
-  return true
- }catch{
-  toast('Cannot read local records. No records were overwritten. Check browser storage.')
-  return false
+  const {data:member,error}=await authClient.from('lmv_team_members').select('display_name,role').eq('user_id',user.id).maybeSingle()
+  if(token!==epoch)return
+  if(error)throw Error('Could not verify team membership. Please retry.')
+  if(!member)throw Error('This account is not authorized for the study.')
+  const records=[]
+  for(let start=0;;){
+   const {data,error}=await authClient.from('patient_records').select('id,record,updated_at').order('id').range(start,start+499)
+   if(token!==epoch)return
+   if(error||!data)throw Error('Could not load shared records. Check the connection and sign in again.')
+   for(const row of data){
+    if(!row.record||String(row.record.id)!==String(row.id)||stamps.has(String(row.id)))throw Error('Record mismatch. Ask the administrator to check the study data.')
+    stamps.set(String(row.id),row.updated_at);records.push({...row.record,id:String(row.id)})
+   }
+   start+=data.length;if(data.length<500)break
+  }
+  P=records;me=[user.id,member.display_name||user.email||'Researcher',member.role||'Researcher']
+  busy=false;go('home')
+  live=authClient.channel('patient-records-live').on('postgres_changes',{event:'*',schema:'public',table:'patient_records'},payload=>{if(epoch===token)receive(payload)}).subscribe()
+ }catch(e){
+  if(epoch!==token)return
+  signedOut(e.message||'Could not connect to the study.')
+  await authClient.auth.signOut({scope:'local'}).catch(()=>{})
  }
 }
-function commitRecords(records){
+document.addEventListener('submit',async e=>{
+ if(e.target.id!=='team')return
+ e.preventDefault()
+ if(!authClient||busy)return
+ const b=e.target.querySelector('button')
+ b.disabled=true;b.textContent='Signing in…'
  try{
-  if(localStorage.getItem('cdh_pts')!==snapshot){
-   toast('Records changed in another tab. Save a backup there and reload before editing.')
-   return false
+  const {error,data}=await authClient.auth.signInWithPassword({email:$('#auth_email').value.trim(),password:$('#auth_password').value})
+  if(error)throw error
+  await startSession(data.user)
+ }catch(e){
+  b.disabled=false;b.textContent='Sign in'
+  if($('#auth_error'))$('#auth_error').textContent=e.message||'Sign-in failed. Please retry.'
+ }
+})
+function initAuth(){
+ if(!authClient)return signedOut('Supabase could not load. Reconnect and reload the page.')
+ render()
+ authClient.auth.onAuthStateChange((event,session)=>{
+  if(event==='SIGNED_OUT'){signedOut(loginError);return}
+  if(event==='INITIAL_SESSION'||event==='SIGNED_IN'){
+   const token=epoch
+   setTimeout(()=>{if(token===epoch)startSession(session?.user)},0)
   }
-  const next=JSON.stringify(records)
-  localStorage.setItem('cdh_pts',next)
-  snapshot=next
-  P=records
-  return true
- }catch{toast('Storage unavailable or full. Changes were not saved.');return false}
+ })
 }
-window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=true}})
+function syncLabel(){return problem?'Unsaved · Retry':pending.size?'Saving…':changed?'Reload needed':'Supabase'}
+function updateState(){
+ const tag=$('#sync')
+ if(tag){tag.textContent=syncLabel();tag.title=problem||'Shared study data'}
+ if($('#saved'))$('#saved').textContent=problem|| (pending.size?'Saving…':changed?'Changed elsewhere. Reload.':'Synced')
+}
+function stage(r){
+ pending.set(r.id,r)
+ clearTimeout(timer)
+ if(!problem)timer=setTimeout(flush,400)
+ updateState()
+}
+async function flush(){
+ if(saving||!me||problem)return
+ const token=epoch;saving=true
+ try{
+  while(pending.size&&token===epoch){
+   const [id,r]=pending.entries().next().value
+   const body={record:r,updated_by:me[0],updated_at:r._mod}
+   const db=authClient.from('patient_records')
+   let query
+   if(stamps.has(id)){
+    const stamp=stamps.get(id)
+    query=db.update(body).eq('id',id)
+    query=stamp==null?query.is('updated_at',null):query.eq('updated_at',stamp)
+   }else query=db.insert({id,...body})
+   const {data,error}=await query.select('id,updated_at').maybeSingle()
+   if(token!==epoch)return
+   if(error)throw Error('Cloud save failed. Check your connection and retry.')
+   if(!data)throw Error('Record changed or access denied. Back up before reloading.')
+   stamps.set(id,data.updated_at)
+   if(pending.get(id)===r)pending.delete(id)
+  }
+ }catch(e){if(token===epoch){problem=e.message;toast(problem)}}
+ finally{if(token===epoch){saving=false;updateState()}}
+}
+async function logout(){
+ if(pending.size){await flush();if(pending.size)return toast('Unsaved changes. Retry sync or back up before leaving.')}
+ const {error}=await authClient.auth.signOut({scope:'local'})
+ if(error)toast('Could not sign out. Try again.')
+ else signedOut()
+}
+window.addEventListener('beforeunload',e=>{if(pending.size){e.preventDefault();e.returnValue=true}})
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 function nextSid(){const pre=ld('prefix',P.some(p=>p.sid?.startsWith('CDH-'))?'CDH':'ACS');const n=P.map(p=>parseInt((p.sid||'').replace(/\D/g,''))||0);return pre+'-'+String(Math.max(0,...n)+1).padStart(pre==='CDH'?3:4,'0')}
 function inp(k,l,o={}){const v=cur[k]??'';let h='<div><label>'+l+(o.u?' <small>'+o.u+'</small>':'')+(o.req?' <span class=bad>*</span>':'')+'</label>';
@@ -228,7 +371,7 @@ function side(){ // live refresh without re-rendering inputs
  const cc=$('#calc');if(cc)cc.outerHTML=calcCard();const f=$('#flags');if(f)f.outerHTML=flagBox();
  LAB.forEach(x=>{const e=$('#fl_'+x[0]);if(!e)return;const v=N(cur[x[0]]);e.innerHTML=v===null||!x[3]?'':v<x[3][0]?'<span class=bad>▼ low</span>':v>x[3][1]?'<span class=bad>▲ high</span>':'<span class=ok>✔</span>'});
  const m=$('#comp');if(m){const k=comp(cur),s=stay(cur);m.innerHTML='<b>Primary composite outcome:</b> <b class="'+(k==='Yes'?'bad':k==='No'?'ok':'warn')+'">'+k.toUpperCase()+'</b> <small class=mu>(ischemia, acute HF, shock, VT/VF, stroke/TIA, death; CIN and bleeding excluded)</small><br><b>Hospital stay:</b> '+(s===null?'—':s+' days')+' <small class=mu>(discharge date − admission date; admission day = day 0)</small>'}}
-function loginHtml(){const pins=ld('pins',{});return '<main class=login>'+brand+'<div style="text-align:center"><h2 style="color:var(--b);margin:4px 0">Clinical Data Hub</h2><p class=mu>ACS–PLR Study · Local edition</p><p class=localnote>Records stay in this browser. For email sign-in and shared records, use your original study site.</p></div>'+USERS.map(u=>'<div class=card><b>'+u[1]+'</b> <span class=pill>'+u[2]+'</span><div class=row style="margin-top:8px"><input id=pin_'+u[0]+' data-pin=1 type=password inputmode=numeric pattern="[0-9]*" autocomplete=off maxlength=6 placeholder="'+(pins[u[0]]?'4–6 digit PIN':'Create a 4–6 digit PIN')+'"><button class=p data-login='+u[0]+'>'+(pins[u[0]]?'Log in':'Set PIN')+'</button></div></div>').join('')+'</main>'}
+
 function stats(arr){const a=arr.filter(x=>x!==null).sort((x,y)=>x-y),n=a.length;if(!n)return 'n=0';const m=a.reduce((s,x)=>s+x,0)/n,md=n%2?a[(n-1)/2]:(a[n/2-1]+a[n/2])/2,sd=n>1?Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(n-1)):0;return 'n='+n+' of '+arr.length+' · mean '+m.toFixed(2)+' · median '+md.toFixed(2)+' · SD '+sd.toFixed(2)+' · min '+a[0].toFixed(2)+' · max '+a[n-1].toFixed(2)}
 function dist(title,key,opts){const t=P.filter(p=>p[key]);const mx=Math.max(1,...opts.map(o=>t.filter(p=>p[key]===o).length));return '<div class=card><b>'+title+'</b> <small class=mu>n='+t.length+' with data</small>'+opts.map(o=>{const c=t.filter(p=>p[key]===o).length;return '<div class=row><span>'+o+'</span><div class=bar style="width:'+c/mx*55+'%"></div><b>'+c+(t.length?' ('+(c/t.length*100).toFixed(0)+'%)':'')+'</b></div>'}).join('')+'</div>'}
 function dashHtml(){if(!P.length)return '<div class=card>No records yet. The dashboard fills in from real entries only.</div>';
@@ -236,8 +379,8 @@ function dashHtml(){if(!P.length)return '<div class=card>No records yet. The das
  const tile=(l,v)=>'<div class=card style="margin:0"><div class=mu>'+l+'</div><div style="font-size:26px;font-weight:700;color:var(--b)">'+v+'</div></div>';
  const cs=['plr','nlr','siri'].map(i=>'<div><b>'+i.toUpperCase()+'</b> <small class=mu>'+stats(P.map(p=>calc(p)[i]))+'</small></div>').join('');
  return '<div class=grid>'+tile('All records including drafts',P.length)+tile('Completed CRFs',done)+tile('Incomplete',P.length-done)+tile('Pending verification',P.filter(p=>p._status==='Complete'&&!p._verified).length)+tile('Composite = Yes',k('Yes'))+tile('In-hospital deaths',P.filter(p=>p.o6==='Yes').length)+'</div><div class=card><b>Inflammatory indices</b>'+cs+'</div><div class=grid>'+dist('ACS type','acs',['STEMI','NSTEMI','UA'])+dist('Sex','sex',['Male','Female'])+dist('GRACE risk','gracec',['Low','Intermediate','High'])+dist('TIMI risk','timic',['Low','Intermediate','High'])+dist('HEART category','heartc',['0–3','4–6','7–10'])+dist('Killip class','killip',['I','II','III','IV'])+'</div><div class=card><b>Complications (Yes counts)</b>'+OUT.map(o=>'<div class=row><span style="width:240px">'+o[1]+'</span><b>'+P.filter(p=>p[o[0]]==='Yes').length+'</b><small class=mu>of '+P.filter(p=>p[o[0]]).length+' recorded</small></div>').join('')+'</div>'}
-function teamHtml(){return '<div class=card><div class=wrap><table><tr><th>Researcher</th><th>Entered</th><th>Completed</th><th>Drafts</th><th>Verified</th><th>Last activity</th></tr>'+USERS.map(u=>{const m=P.filter(p=>p._by===u[1]),l=P.flatMap(p=>(p._h||[]).filter(h=>h.u===u[1])).map(h=>h.t).sort().pop();return '<tr><td>'+u[1]+'</td><td>'+m.length+'</td><td>'+m.filter(p=>p._status==='Complete').length+'</td><td>'+m.filter(p=>p._status==='Draft').length+'</td><td>'+m.filter(p=>p._verified).length+'</td><td>'+(l?new Date(l).toLocaleString('en-IN'):'—')+'</td></tr>'}).join('')+'</table></div></div><div class=card><b>Recent edits</b>'+(P.flatMap(p=>(p._h||[]).map(h=>({...h,s:p.sid}))).sort((a,b)=>b.t<a.t?-1:1).slice(0,15).map(h=>'<div class=row><span style="width:150px">'+new Date(h.t).toLocaleString('en-IN')+'</span>'+esc(h.u)+' — '+esc(h.a)+' '+esc(h.s)+'</div>').join('')||'<span class=mu>No activity yet</span>')+'</div>'}
-function setHtml(){const adm=me[2]==='Administrator';return '<div class=card><b>Where your data lives</b><p>Records are saved in <b>this browser on this device</b>. They are <b>not yet shared</b> with Vishal, Megh or Lokesh on other devices. Use backup to move data. Sign-in PINs are a local convenience, not secure authentication.</p></div><div class=card><b>Backup</b><p class=mu>JSON backup holds everything including history; Excel is an export, not a backup.</p><div class=row><button data-act=bk>Download JSON backup</button><label class=btn style="display:inline-flex;align-items:center">Restore backup<input type=file accept=.json data-restore hidden></label></div></div>'+(adm?'<div class=card><b>Study settings (administrator)</b><div class=grid style="margin-top:8px"><div><label>Study ID prefix</label><input data-set=prefix value="'+esc(ld('prefix',P.some(p=>p.sid?.startsWith('CDH-'))?'CDH':'ACS'))+'"></div><div><label>BP category basis for suggestion</label><select data-set=bpbasis>'+['Systolic','Diastolic'].map(x=>'<option'+(ld('bpbasis','Systolic')===x?' selected':'')+'>'+x+'</option>').join('')+'</select></div></div></div>':'')}
+function teamHtml(){const names=[...new Set([me[1],...P.map(p=>p._by),...P.flatMap(p=>(p._h||[]).map(h=>h.u))].filter(Boolean))];return '<div class=card><div class=wrap><table><tr><th>Researcher</th><th>Entered</th><th>Completed</th><th>Drafts</th><th>Verified</th><th>Last activity</th></tr>'+names.map(name=>{const u=[null,name];const m=P.filter(p=>p._by===u[1]),l=P.flatMap(p=>(p._h||[]).filter(h=>h.u===u[1])).map(h=>h.t).sort().pop();return '<tr><td>'+esc(u[1])+'</td><td>'+m.length+'</td><td>'+m.filter(p=>p._status==='Complete').length+'</td><td>'+m.filter(p=>p._status==='Draft').length+'</td><td>'+m.filter(p=>p._verified).length+'</td><td>'+(l?new Date(l).toLocaleString('en-IN'):'—')+'</td></tr>'}).join('')+'</table></div></div><div class=card><b>Recent edits</b>'+(P.flatMap(p=>(p._h||[]).map(h=>({...h,s:p.sid}))).sort((a,b)=>b.t<a.t?-1:1).slice(0,15).map(h=>'<div class=row><span style="width:150px">'+new Date(h.t).toLocaleString('en-IN')+'</span>'+esc(h.u)+' — '+esc(h.a)+' '+esc(h.s)+'</div>').join('')||'<span class=mu>No activity yet</span>')+'</div>'}
+function setHtml(){const adm=me[2]==='Administrator';return '<div class=card><b>Shared study records</b><p>Signed in with Supabase. Browser-only records from the PIN edition stay separate. No automatic imports.</p></div><div class=card><b>Backup</b><p>JSON contains the current study records and history. Keep exports private.</p><button data-act=bk>Download JSON backup</button></div>'+(adm?'<div class=card><b>Study settings (administrator)</b><div class=grid style="margin-top:8px"><div><label>Study ID prefix</label><input data-set=prefix value="'+esc(ld('prefix',P.some(p=>p.sid?.startsWith('CDH-'))?'CDH':'ACS'))+'"></div><div><label>BP category basis for suggestion</label><select data-set=bpbasis>'+['Systolic','Diastolic'].map(x=>'<option'+(ld('bpbasis','Systolic')===x?' selected':'')+'>'+x+'</option>').join('')+'</select></div></div></div>':'')}
 // ---- export
 function rowsOut(){return P.map(p=>({...p,_comp:comp(p),_stay:stay(p)}))}
 const DATEK=['denr','dadm','ddis','adate','invd','gvd'];
@@ -261,10 +404,10 @@ const pages={
  lab:['Lab results','Admission blood counts and calculated indices','M8 2H16M10 3V10L3 21H21L14 10V3M7 15H17'],
  risk:['Risk scores','Record and manage clinical risk scores for ACS participants','M3 21V15H4V21ZM9 21V10H10V21ZM15 21V6H16V21ZM21 21V2H22V21Z'],
  outcomes:['Outcomes','In-hospital outcomes and hospital stay details','M12 21C-8 8 6 -2 12 6C18 -2 32 8 12 21Z'],
- queries:['Data queries','Clarifications and responses for this browser','M4 16A9 9 0 1 1 9 21L2 22ZM10 9A2.5 2.5 0 1 1 13 11L12 13M12 16V16.2'],
+ queries:['Data queries','Study clarifications and responses','M4 16A9 9 0 1 1 9 21L2 22ZM10 9A2.5 2.5 0 1 1 13 11L12 13M12 16V16.2'],
  reports:['Reports','Study reports and descriptive analytics','M5 2H14L20 8V22H5ZM14 2V8H20M9 13H16M9 17H16'],
  audit:['Audit trail','Read-only activity log for the research team','M12 2L22 6V12Q21 19 12 22Q3 19 2 12V6ZM8 12L11 15L16 9'],
- set:['Settings & backup','Local storage and team activity','M3 6H21M3 18H21M8 3V9M16 15V21']}
+ set:['Settings & backup','Shared records and team activity','M3 6H21M3 18H21M8 3V9M16 15V21']}
 const paths={pulse:'M1 13H7L12 2L15 22L18 13H23',line:'M2 20L8 9L15 16L22 3M2 19H3M8 8H9M15 15H16M21 3H22',target:'M21 12A9 9 0 1 1 12 3M17 12A5 5 0 1 1 12 7M12 12L22 2M17 3V7H21',menu:'M2 5H22M2 12H22M2 19H22'}
 const icon=k=>'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(paths[k]||pages[k][2])+'"/></svg>'
 const brand='<div class=brand>'+icon('pulse')+' LMV Biotech</div>'
@@ -301,7 +444,7 @@ const participant=p=>button(show(p.sid)==='—'?'Untitled':show(p.sid),'open:'+p
 const pct=n=>Number((100*n/target()).toFixed(1))+'%',target=()=>Math.max(1,parseInt(ld('target',200))||200)
 const affected=a=>a.filter(p=>comp(p)==='Yes').length
 function summary(){
- return '<div class=summary>'+button(P.length+' saved records','go:list','link')+' · '+P.filter(p=>p._status==='Draft').length+' drafts · '+P.filter(p=>p._status==='Complete').length+' complete <span class=grow></span>'+button('Backup & restore','go:set','link')+'</div>'
+ return '<div class=summary>'+button(P.length+' study records','go:list','link')+' · '+P.filter(p=>p._status==='Draft').length+' drafts · '+P.filter(p=>p._status==='Complete').length+' complete <span class=grow></span>'+button('Backup & settings','go:set','link')+'</div>'
 }
 function overview(){
  const a=P.filter(enrolled),n=a.length,v=values(a)
@@ -332,7 +475,7 @@ function enrollment(){
  p.sid=p.sid.trim()
  if(mode==='enrol'&&!eligible(p))return 'Check all enrolment details.'
  p.enrolled=mode==='enrol'?'Yes':'No'
- if(!persist(p,mode==='enrol'?'Enrolled':'Draft created'))return 'Save failed. Check browser storage.'
+ if(!persist(p,mode==='enrol'?'Enrolled':'Draft created'))return 'Save failed.'
  current=p.id;go('form',mode==='enrol'?1:0)
  })
  const f=$('dialog form')
@@ -368,6 +511,7 @@ function formHtml(){
  return box('<label>Study participant<select id=participant>'+recent().map(x=>'<option value="'+esc(x.id)+'" '+(x.id===p.id?'selected':'')+'>'+show(x.sid)+'</option>').join('')+'</select></label><span>Age <b>'+show(p.age)+'</b></span><span>Sex <b>'+show(p.sex)+'</b></span><span>ACS type <b>'+type(p)+'</b></span>'+badge(status(p)),'person')+'<div class=steps>'+steps.map((l,i)=>button((i+1)+'　'+l,'step:'+i,i===step?'on':'')).join('')+'</div>'+box('<h2>'+['Eligibility and participant details','Admission (index hospitalization)','Admission CBC','Risk scores','Angiography and PCI','In-hospital follow-up','Medication and verification','Review record'][step]+'</h2><div id=form>'+content+'</div>'+(step===7?'':flagBox()))+'<div class=sticky>'+button('Close','go:list')+(step?button('Previous','step:'+(step-1)):'')+'<span class=grow id=saved>'+(dirty?'Save failed':'Autosave on')+'</span>'+button(({2:'Save results',3:'Save scores',5:'Save follow-up'})[step]||'Save draft','save')+(step===7?(me[2]==='Administrator'?button(p._verified?'Unverify':'Mark verified','verify'):'')+button('Complete record','done','p'):button('Continue to '+steps[step+1]+' →','step:'+(step+1),'p'))+'</div>'
 }
 function persist(rec,action){
+ if(!me)return false
  const r=structuredClone(rec),old=P.find(p=>p.id===r.id),now=new Date().toISOString()
  const changes=Object.keys(r).filter(k=>!k.startsWith('_')&&!['queries','id'].includes(k)&&r[k]!==old?.[k])
  if(old&&changes.length){if(old.enrolled===undefined&&old._status==='Complete')r.enrolled='Legacy';if(r.enrolled==='Yes'&&!eligible(r))r.enrolled='No';r._verified=false;if(old._status==='Complete')r._status='Draft'}
@@ -376,7 +520,7 @@ function persist(rec,action){
  r._h=[...(old?._h||[]),...(changes.length?changes.map(k=>({...log,k,from:k==='ipd'?'Hidden':old?.[k],to:k==='ipd'?'Hidden':r[k]})):[log])]
  r._mod=now;r._modBy=me[1];r._ver=(old?._ver||0)+1
  const copy=old?P.map(p=>p.id===r.id?r:p):[...P,r]
- if(!commitRecords(copy)){if(old){rec._status=old._status;rec._verified=old._verified;rec.enrolled=old.enrolled}return false}
+ P=copy;stage(r)
  Object.assign(rec,r);return true
 }
 function save(mode){
@@ -387,7 +531,7 @@ function save(mode){
  cur._status='Complete'
  }
  dirty=!persist(cur,mode==='Complete'?'Completed':mode||'Saved')
- if($('#saved'))$('#saved').textContent=dirty?'Save failed':'Saved locally'
+ updateState()
  return !dirty
 }
 function queries(){
@@ -422,7 +566,7 @@ function audit(){
  const a=P.flatMap(p=>(p._h||[]).map(h=>({...h,sid:p.sid}))).sort((a,b)=>b.t.localeCompare(a.t))
  logRows=a.filter(x=>match('study',x.sid)&&match('user',x.u)&&match('action',x.a)&&(!filters.start||dayOf(x.t)>=filters.start)&&(!filters.end||dayOf(x.t)<=filters.end))
  const x=logRows[chosen]
- return box('<b>Read only</b><span class=grow>Local record history · Older entries may lack field details.</span>'+button('Export log','log'),'flex pale')+box(filter('study','All study IDs',P.map(p=>p.sid))+filter('user','All users',a.map(x=>x.u))+['start','end'].map(k=>'<label>'+k+'<input data-filter='+k+' type=date value="'+esc(filters[k])+'"></label>').join('')+filter('action','All actions',a.map(x=>x.a)),'filters')+box(table(logHeader,logRows.slice(page*20,page*20+20).map((x,i)=>tr(logCells(x).map(show),'logrow:'+(page*20+i),page*20+i===chosen)))+pager(logRows,20))+(x?box('<h2>Change detail</h2><div class=grid>'+logCells(x).map((v,i)=>'<div>'+logHeader.split('|')[i]+'<br><b>'+show(v)+'</b></div>').join('')+'</div>','pale'):'')
+ return box('<b>Read only</b><span class=grow>Study record history · Older entries may lack field details.</span>'+button('Export log','log'),'flex pale')+box(filter('study','All study IDs',P.map(p=>p.sid))+filter('user','All users',a.map(x=>x.u))+['start','end'].map(k=>'<label>'+k+'<input data-filter='+k+' type=date value="'+esc(filters[k])+'"></label>').join('')+filter('action','All actions',a.map(x=>x.a)),'filters')+box(table(logHeader,logRows.slice(page*20,page*20+20).map((x,i)=>tr(logCells(x).map(show),'logrow:'+(page*20+i),page*20+i===chosen)))+pager(logRows,20))+(x?box('<h2>Change detail</h2><div class=grid>'+logCells(x).map((v,i)=>'<div>'+logHeader.split('|')[i]+'<br><b>'+show(v)+'</b></div>').join('')+'</div>','pale'):'')
 }
 function reports(){
  const a=reportRows=P.filter(p=>match('acs',p.acs)&&(!filters.group||(filters.group==='Enrolled'?enrolled(p):filters.group==='Verified'?p._verified:p._status===filters.group)))
@@ -456,8 +600,8 @@ function render(){
  if(!me){a.innerHTML=loginHtml();return}
  const [title,sub]=pages[view]
  const content=view in sections?formHtml():({home:overview,list:registry,queries,reports,audit,set:()=>box('<h2>Exports and backup</h2><div class=actions><button data-act=xlsx>Excel · all records</button><button data-act=csv>CSV · all records</button></div>'+(me[2]==='Administrator'?'<label>Enrolment target<input type=number min=1 data-set=target value="'+target()+'"></label>':''))+setHtml()+teamHtml()+dashHtml()})[view]()
- a.innerHTML='<aside>'+brand+'<h3>ACS–PLR Study</h3>'+Object.entries(pages).map(([k,p])=>button(icon(k)+(k==='home'?'Overview':p[0]),'go:'+k,k===view?'active':'')).join('')+'<div class=account>'+button('<span class=avatar>'+me[1].split(' ').map(w=>w[0]).join('')+'</span><span><b>'+esc(me[1])+'</b><br><small>'+me[2]+' · Log out</small></span>','logout')+'</div></aside><main><div class=top><button id=menu aria-label="Menu" data-do=menu>'+icon('menu')+'</button><div class=grow><h1>'+title+'</h1><p>'+sub+'</p></div><span class=tag>LOCAL DATA</span>'+(['home','list'].includes(view)?button('＋　Add participant','new','p'):'')+'</div>'+content+'</main>'
- if(cur){side();const b=$('.steps .on');if(b)b.parentElement.scrollLeft=b.offsetLeft-b.parentElement.offsetLeft-50}
+ a.innerHTML='<aside>'+brand+'<h3>ACS–PLR Study</h3>'+Object.entries(pages).map(([k,p])=>button(icon(k)+(k==='home'?'Overview':p[0]),'go:'+k,k===view?'active':'')).join('')+'<div class=account>'+button('<span class=avatar>' +esc(me[1].split(' ').map(w=>w[0]).join(''))+'</span><span><b>'+esc(me[1])+'</b><br><small>'+esc(me[2])+' · Log out</small></span>','logout')+'</div></aside><main><div class=top><button id=menu aria-label="Menu" data-do=menu>'+icon('menu')+'</button><div class=grow><h1>'+title+'</h1><p>'+sub+'</p></div><button id=sync class=tag data-do=sync>'+syncLabel()+'</button>'+(['home','list'].includes(view)?button('＋　Add participant','new','p'):'')+'</div>'+content+'</main>'
+ if(cur){side();const b=$('.steps .on');if(b)b.parentElement.scrollLeft=b.offsetLeft-b.parentElement.offsetLeft-50};updateState()
 }
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape')$('aside')?.classList.remove('show')
@@ -471,13 +615,17 @@ document.addEventListener('click',e=>{
  if(a==='menu')return $('aside').classList.add('show')
  if(a==='cancel')return $('dialog').close()
  if(a==='go')return go(b)
- if(a==='logout'){if(dirty&&!save())return;me=cur=null;P=[];current='';return render()}
+ if(a==='logout')return logout()
+ if(a==='sync'){
+  if(problem||pending.size){problem='';updateState();return flush()}
+  return location.reload()
+ }
  if(a==='expand')expanded=!expanded
  if(a==='reverse')filters.reverse=!filters.reverse
  if(a==='new')return enrollment()
  if(a==='open'){current=b;return go('form')}
  if(a==='step')return go('form',+b)
- if(a==='save'){if(save())toast('Saved locally');return}
+ if(a==='save'){if(save()){if(pending.size){problem='';flush()}else toast('Already synced')}return}
  if(a==='done'){if(save('Complete'))go('list');return}
  if(a==='enrol'){if(!eligible(cur)||flags(cur,P).some(x=>x[0]==='bad'))return toast('Check enrolment fields and eligibility');cur.enrolled='Yes';if(save('Enrolled'))go('form',1);return}
  if(a==='verify'&&me[2]==='Administrator'){if(cur._status!=='Complete')return toast('Complete this record before verification');cur._verified=!cur._verified;if(save(cur._verified?'Verified':'Unverified'))render();return}
@@ -503,7 +651,7 @@ document.addEventListener('change',e=>{
 })
 // ---- events
 document.addEventListener('click',e=>{const t=e.target.closest('button,tr[data-open],th[data-sort]');if(!t)return;const d=t.dataset;
- if(d.login){const pins=ld('pins',{}),v=$('#pin_'+d.login).value;if(!/^[0-9]{4,6}$/.test(v))return toast('PIN must be 4–6 digits, numbers only');if(!pins[d.login]){pins[d.login]=btoa(v);if(!sv('pins',pins))return}else if(pins[d.login]!==btoa(v))return toast('Wrong PIN');if(!load())return;me=USERS.find(u=>u[0]===d.login);return go('home')}
+
  if(d.yn){const[k,v]=d.yn.split('|');cur[k]=cur[k]===v?'':v;if(k==='angio'&&cur[k]==='No'){['adate','aind','ira','ves','syn','pci','tflow','nrf','cont'].forEach(x=>cur[x]='')}if(k==='pci'&&cur[k]==='No'){['tflow','nrf','cont'].forEach(x=>cur[x]='')}save();return render()}
  if(d.fillheart){cur.heartc=d.fillheart;save();return render()}
  if(d.fillgrace){cur.gracec=d.fillgrace;save();return render()}
@@ -513,12 +661,12 @@ document.addEventListener('click',e=>{const t=e.target.closest('button,tr[data-o
  if(a==='xlsx')return xlsx();if(a==='csv')return csv();
  if(a==='bk')return dl('cdh-backup-'+new Date().toISOString().slice(0,10)+'.json',new Blob([JSON.stringify({v:1,patients:P})],{type:'application/json'}))});
 document.addEventListener('input',e=>{const t=e.target;
- if(t.dataset.pin){const c=t.selectionStart,clean=t.value.replace(/[^0-9]/g,'').slice(0,6);if(clean!==t.value){t.value=clean;try{t.setSelectionRange(Math.min(c,clean.length),Math.min(c,clean.length))}catch(_){}}return}
+
  if(t.dataset.k){cur[t.dataset.k]=t.value;if(cur.sid&&t.dataset.k==='sid')cur.sid=t.value.trim();save();side()}
  else if(t.dataset.c){cur[t.dataset.c]=t.checked;save()}
  else if(t.dataset.q){q[t.dataset.q]=t.value;const p=t.selectionStart;render();const n=$('[data-q='+t.dataset.q+']');if(n&&n.type==='text'||n&&!n.tagName.includes('SELECT')){n.focus();try{n.setSelectionRange(p,p)}catch(_){}}}
  else if(t.dataset.set){if(sv(t.dataset.set,t.value))toast('Setting saved')}
- else if('restore' in t.dataset){const f=t.files[0];if(!f)return;f.text().then(x=>{try{const b=JSON.parse(x);if(!Array.isArray(b.patients)||b.patients.some(p=>!p||typeof p.id!=='string'||(p.queries&&!Array.isArray(p.queries))||(p._h&&!Array.isArray(p._h))))throw 0;if(!confirm('Merge '+b.patients.length+' records? Existing records with the same ID are kept unless the backup is newer.'))return;const merged=[...P];b.patients.forEach(r=>{const i=merged.findIndex(p=>p.id===r.id);if(i<0)merged.push(r);else if((r._mod||'')>(merged[i]._mod||''))merged[i]=r});if(!commitRecords(merged))return;toast('Restored');render()}catch(_){toast('Not a valid backup file')}})}});
+});
 document.addEventListener('change',e=>{const t=e.target;if(t.dataset.c&&['m2','m3','m9'].includes(t.dataset.c))render()});
-render();
+initAuth();
 </script></body></html>
