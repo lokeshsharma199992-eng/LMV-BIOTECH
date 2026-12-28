@@ -834,9 +834,110 @@ function studyData(p){
  const extra={3:[enrolled(p)?1:0,p._status,coded(p._verified),val('exclusions')],6:[ua?val('timi'):null,st?val('timi'):null,val('heart'),p.timic,p.heartc,val('t_risk3'),val('t_dmhtnang'),val('h_risk'),val('h_age'),p.gracec,val('timi'),p.timim,...get('t_age1 t_agebr t_sbp100 t_hr100 t_wt67'),rsClassic(p),rsClassic(p)===null?'':graceCatFromValue(rsClassic(p)),p.rs_mode_timi||'',p.rs_mode_heart||'',p.rs_mode_syn||'',rsSyntax(p),rsBand(rsSyntax(p)),p.rs_dom||'',p.rs_lesions||'',rsULN(p),rsGraceSource(p),val('grace_previous'),val('grace_previous_band')],8:[...OUT.map(([k])=>date(p[k+'date'])),val('ongoing')],11:fu.map(v=>v.slice(20))}
  return {mapped,extra}
 }
+
+// Key_Study_Data: one values-only row per exported record, with protocol endpoints and score provenance.
+// This does not mutate patient records or the detailed workbook; it is an export-time snapshot.
+function keyStudyRows(records){
+ const num=(p,k)=>{const v=p[k];if(v==null||String(v).trim()==='')return null;const n=Number(v);return Number.isFinite(n)?n:null}
+ const score=(p,k,v,max)=>rsManual(p,k)?rsNumber(p[k],0,max):v
+ const mode=(p,k,v)=>v===null?'':rsManual(p,k)?'Recorded / manual':'Automatic'
+ const ccut=cutOf()
+ const cols=[
+  ['Study_ID','De-identified study participant ID','',20,p=>String(p.sid??''),'Study ID only; no hospital/IPD number'],
+  ['PLR','Admission platelet-to-lymphocyte ratio','ratio',14,(p,c)=>c.plr,'Platelets / ALC',27],
+  ['Age_years','Age at admission','years',14,p=>num(p,'age')],
+  ['Sex','Recorded sex','',14,p=>p.sex],
+  ['ACS_type','ACS subtype','',15,p=>p.acs,'STEMI / NSTEMI / UA'],
+  ['NLR','Admission neutrophil-to-lymphocyte ratio','ratio',14,(p,c)=>c.nlr,'ANC / ALC',27],
+  ['SIRI_cells_uL','Systemic inflammatory response index','cells/µL',19,(p,c)=>c.siri,'ANC × monocytes / ALC',27],
+  ['GRACE_score','GRACE points as recorded or automatic','points',18,(p,c)=>c.grace,'Check GRACE_method; models must not be pooled indiscriminately'],
+  ['TIMI_score','TIMI points for selected ACS model','points',15,(p,c)=>c.timi,'UA/NSTEMI: 0–7; STEMI: 0–14'],
+  ['HEART_score','HEART total','points',15,(p,c)=>c.heart,'0–10'],
+  ['SYNTAX_score','SYNTAX I angiographic score','points',17,(p,c)=>c.syntax,'Only if assessed'],
+  ['Primary_composite','Primary in-hospital composite outcome','',21,(p,c)=>c.primary,'1 if any first six events Yes; 0 if all No; blank otherwise'],
+  ['PLR_group','ROC-defined PLR group','',17,(p,c)=>c.plr===null||ccut===null?'':c.plr>ccut?'High':c.plr<ccut?'Low':'Equal','Blank until ROC cut-off set in Settings'],
+  ['Platelets_cells_uL','Absolute platelet count','cells/µL',21,p=>num(p,'plt')],
+  ['ALC_cells_uL','Absolute lymphocyte count','cells/µL',19,p=>num(p,'alc')],
+  ['ANC_cells_uL','Absolute neutrophil count','cells/µL',19,p=>num(p,'anc')],
+  ['Monocytes_cells_uL','Absolute monocyte count','cells/µL',23,p=>num(p,'mono')],
+  ['WBC_cells_uL','Total leukocyte count','cells/µL',19,p=>num(p,'wbc')],
+  ['Neutrophils_pct','Neutrophils percentage','%',18,p=>num(p,'neutp')],
+  ['Lymphocytes_pct','Lymphocytes percentage','%',19,p=>num(p,'lympp')],
+  ['Troponin_I_ng_mL','Admission troponin I','ng/mL',21,p=>num(p,'trop'),'CRF reference 0–12 ng/mL; confirm assay and units'],
+  ['Pro_BNP_pg_mL','Admission Pro-BNP','pg/mL',20,p=>num(p,'bnp'),'CRF reference <125 pg/mL'],
+  ['Creatinine_mg_dL','Serum creatinine','mg/dL',21,p=>num(p,'cr')],
+  ['LVEF_pct','Left ventricular ejection fraction','%',15,p=>num(p,'lvef')],
+  ['Sample_hours','CBC collection hours after presentation','hours',17,p=>{const t=Date.parse(p.tsamp),a=Date.parse(p.tpres);return Number.isFinite(t)&&Number.isFinite(a)?(t-a)/3600000:null},'Blank if either time is missing',27],
+  ['Before_reperfusion','CBC before reperfusion or anticoagulants','',22,p=>rsBinary(p.prerep),'1 Yes; 0 No; blank not recorded'],
+  ['SBP_mmHg','Systolic blood pressure','mmHg',16,p=>num(p,'sbp')],
+  ['DBP_mmHg','Diastolic blood pressure','mmHg',16,p=>num(p,'dbp')],
+  ['HR_bpm','Heart rate','beats/min',14,p=>num(p,'hr')],
+  ['SpO2_pct','Oxygen saturation','%',14,p=>num(p,'spo2')],
+  ['Killip_class','Admission Killip class','',16,p=>p.killip],
+  ['Cardiac_arrest','Cardiac arrest on admission','',19,p=>rsBinary(p.arrest),'1 Yes; 0 No; blank not recorded'],
+  ...[
+   ['Recurrent_ischemia_MI','Recurrent ischemia or reinfarction','o1'],
+   ['Acute_HF','Acute heart failure','o2'],
+   ['Cardiogenic_shock','Cardiogenic shock','o3'],
+   ['Sustained_VT_VF','Sustained VT or VF','o4'],
+   ['Stroke_TIA','Stroke or TIA','o5'],
+   ['In_hospital_death','All-cause in-hospital mortality','o6'],
+   ['CIN','Contrast-induced nephropathy','o7'],
+   ['Major_bleeding','Major bleeding','o8'],
+   ['Inotropes','Inotropes or vasopressors','ino']
+  ].map(([n,l,k])=>[n,l,'',Math.max(15,Math.min(24,n.length+2)),p=>rsBinary(p[k]),'1 Yes; 0 No; blank not assessed']),
+  ['CCU_ICU_days','CCU or ICU stay','days',18,p=>num(p,'ccu')],
+  ['Hospital_stay_days','Total duration of hospitalization','days',22,p=>stay(p),'Discharge date minus admission date'],
+  ['Discharge_status','Final status at discharge','',23,p=>p.final],
+  ['Angiography_done','Angiography performed','',21,p=>rsBinary(p.angio),'1 Yes; 0 No; blank not recorded'],
+  ['Vessels_involved','Angiographic vessels involved','',21,p=>p.ves],
+  ['PCI_done','Percutaneous coronary intervention performed','',14,p=>rsBinary(p.pci),'1 Yes; 0 No; blank not recorded'],
+  ['Post_PCI_TIMI_flow','Post-PCI TIMI flow grade (not TIMI risk score)','grade',22,p=>num(p,'tflow')],
+  ['No_reflow','No-reflow or slow-flow','',15,p=>rsBinary(p.nrf),'1 Yes; 0 No; blank not recorded'],
+  ['Contrast_mL','Contrast volume','mL',17,p=>num(p,'cont')],
+  ...[['Hypertension',0],['Diabetes',1],['Smoking',2],['Dyslipidaemia',3],['Family_history_CAD',4],['Obesity',5]].map(([n,i])=>[n,n.replaceAll('_',' '),'',Math.max(15,n.length+2),p=>rsRFValues(p)[i],'1 Yes; 0 No; blank not assessed']),
+  ['Known_CAD','Known coronary stenosis ≥50%','',15,p=>rsCAD(p),'1 Yes; 0 No; blank not assessed'],
+  ['Weight_kg','Weight at admission','kg',15,p=>num(p,'wt')],
+  ['GRACE_method','Method or provenance of GRACE_score','',48,(p,c)=>c.grace===null?'':rsGraceSource(p),'Original in-hospital points or recorded/legacy value; confirm official 2.0 separately'],
+  ['GRACE_inhospital_auto','Calculated original GRACE in-hospital points','points',24,p=>rsClassic(p),'Not the official GRACE 2.0 prediction model'],
+  ['GRACE_band','GRACE risk band from the recorded/automatic points','',18,(p,c)=>c.grace===null?'':graceCatFromValue(c.grace)],
+  ['TIMI_model','TIMI model used','',23,(p,c)=>c.timi===null?'':(rsManual(p,'timi')&&p.timim?p.timim:p.acs==='STEMI'?'STEMI':['UA','NSTEMI'].includes(p.acs)?'UA/NSTEMI':'Recorded; verify model')],
+  ['TIMI_band','UA/NSTEMI TIMI category','',17,(p,c)=>c.timi===null||!['UA','NSTEMI'].includes(p.acs)?'':timiUACat(c.timi),'No STEMI bands assigned'],
+  ['TIMI_mode','TIMI total provenance','',21,(p,c)=>mode(p,'timi',c.timi)],
+  ['HEART_mode','HEART total provenance','',21,(p,c)=>mode(p,'heart',c.heart)],
+  ['SYNTAX_mode','SYNTAX total provenance','',21,(p,c)=>mode(p,'syn',c.syntax)],
+  ['Enrolled','EDC enrolment status','',14,p=>enrolled(p)?1:0,'1 enrolled; 0 not enrolled'],
+  ['Record_status','EDC record status','',19,p=>status(p),'Draft/in progress/complete/verified/query open'],
+  ['Verified','EDC verification','',14,p=>rsBinary(p._verified),'1 Yes; 0 No; blank not recorded'],
+  ['ID_check','Screening ID validity flag','',22,(p,c)=>!String(p.sid??'').trim()?'Missing ID':c.duplicate?'Duplicate ID':'Unique ID','Exclude missing/duplicate IDs pending review']
+ ]
+ const rows=records.map(p=>{
+  const c=calc(p),events=['o1','o2','o3','o4','o5','o6'].map(k=>rsBinary(p[k]))
+  c.primary=events.includes(1)?1:events.every(v=>v===0)?0:null
+  c.grace=rsGraceValue(p);c.timi=score(p,'timi',rsTimi(p),14);c.heart=score(p,'heart',rsHeart(p),10);c.syntax=score(p,'syn',rsSyntax(p),1000)
+  c.duplicate=(P.length?P:records).some(q=>q.id!==p.id&&q.sid&&q.sid===p.sid)
+  return cols.map(([n,l,u,w,read])=>read(p,c))
+ })
+ return {cols,rows}
+}
+function appendKeyStudySheet(parts,records){
+ const {cols,rows}=keyStudyRows(records),name='Key_Study_Data',last=sheetCol(cols.length-1),end=Math.max(2,rows.length+1),rid='RKeyStudyData16'
+ const header='<x:row r="1" ht="34" customHeight="1">'+cols.map(([n],j)=>studyCell(sheetCol(j)+'1',17,n)).join('')+'</x:row>'
+ const data=rows.map((row,i)=>'<x:row r="'+(i+2)+'" ht="19" customHeight="1">'+row.map((v,j)=>studyCell(sheetCol(j)+(i+2),cols[j][6]||21,v)).join('')+'</x:row>').join('')
+ parts['xl/worksheets/sheet16.xml']='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheetPr><x:tabColor rgb="FF007872"/><x:pageSetUpPr fitToPage="1"/></x:sheetPr><x:dimension ref="A1:'+last+end+'"/><x:sheetViews><x:sheetView showGridLines="0" workbookViewId="0" zoomScale="90"><x:pane xSplit="1" ySplit="1" state="frozen" topLeftCell="B2" activePane="bottomRight"/><x:selection pane="bottomRight" activeCell="B2" sqref="B2"/></x:sheetView></x:sheetViews><x:sheetFormatPr defaultRowHeight="19"/><x:cols>'+cols.map((c,j)=>'<x:col min="'+(j+1)+'" max="'+(j+1)+'" width="'+c[3]+'" customWidth="1"/>').join('')+'</x:cols><x:sheetData>'+header+data+'</x:sheetData><x:autoFilter ref="A1:'+last+end+'"/><x:pageMargins left="0.25" right="0.25" top="0.35" bottom="0.4" header="0.15" footer="0.2"/><x:pageSetup orientation="landscape" paperSize="9" fitToWidth="0" fitToHeight="0"/></x:worksheet>'
+ parts['xl/workbook.xml']=parts['xl/workbook.xml'].replace('</x:sheets>','<x:sheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" name="'+name+'" sheetId="16" r:id="'+rid+'"/></x:sheets>')
+ parts['xl/_rels/workbook.xml.rels']=parts['xl/_rels/workbook.xml.rels'].replace('</Relationships>','<Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet16.xml" Id="'+rid+'" /></Relationships>')
+ parts['[Content_Types].xml']=parts['[Content_Types].xml'].replace('</Types>','<Override PartName="/xl/worksheets/sheet16.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml" /></Types>')
+ // Add only a new instruction row, leaving existing instructions unchanged.
+ const old='<x:row r="19" ht="16" customHeight="1"><x:c r="A19" s="2"/><x:c r="B19" s="2"/><x:c r="C19" s="2"/></x:row>'
+ const intro='Key_Study_Data is a values-only snapshot of the selected EDC records for analysis, not a live linked worksheet. Filter Enrolled = 1, ID_check = Unique ID, and review missing outcomes and score methods. 1 = Yes, 0 = No, blank = missing. Re-export to refresh from the website; use Master for workbook-linked calculations.'
+ parts['xl/worksheets/sheet1.xml']=parts['xl/worksheets/sheet1.xml'].replace(old,'<x:row r="19" ht="72" customHeight="1"><x:c r="A19" s="2"/>'+studyCell('B19',8,'10   Key Study Data')+studyCell('C19',6,intro)+'</x:row>')
+ return cols.map(([n,l,u,w,read,coding])=>[name,n,l,coding||'Exported EDC value; blank = not recorded',u])
+}
+
 async function xlsx(records=P){
  try{
- toast('Preparing 15-sheet Excel workbook…')
+ toast('Preparing 16-sheet Excel workbook…')
  const data=records.map(studyData)
  const size=Math.max(300,data.length),slots=data.reduce((m,p)=>Math.max(m,p.mapped[11].length),5)
  const end=size*slots+1
@@ -895,14 +996,15 @@ async function xlsx(records=P){
   }
   parts[key(i)]=before+rows.join('')+after
  }
- const definitions=[...meta.Codebook.filter(x=>x[0]==='Followup').slice(20),...extraHeaders[6].slice(17).map((l,i)=>['Risk_Scores',['grace_original','grace_original_band','timi_mode','heart_mode','syntax_mode','syntax_proposed','syntax_band','syntax_dominance','syntax_lesions','troponin_uln','grace_method','grace_previous','grace_previous_band'][i],l,'Research only; original GRACE distinct from GRACE 2.0'])]
+ const keyDefinitions=appendKeyStudySheet(parts,records)
+ const definitions=[...meta.Codebook.filter(x=>x[0]==='Followup').slice(20),...extraHeaders[6].slice(17).map((l,i)=>['Risk_Scores',['grace_original','grace_original_band','timi_mode','heart_mode','syntax_mode','syntax_proposed','syntax_band','syntax_dominance','syntax_lesions','troponin_uln','grace_method','grace_previous','grace_previous_band'][i],l,'Research only; original GRACE distinct from GRACE 2.0']),...keyDefinitions]
  parts[key(14)]=parts[key(14)].replace('</x:sheetData>',definitions.map((x,j)=>{
   const n=185+j
-  return '<x:row r="'+n+'" ht="42" customHeight="1">'+[x[1],x[2],'',x[3],x[0]].map((v,k)=>studyCell(sheetCol(k)+n,6,v)).join('')+'</x:row>'
+  return '<x:row r="'+n+'" ht="42" customHeight="1">'+[x[1],x[2],x[4]||'',x[3],x[0]].map((v,k)=>studyCell(sheetCol(k)+n,6,v)).join('')+'</x:row>'
  }).join('')+'</x:sheetData>').replace('A1:E184','A1:E'+(184+definitions.length))
  const blob=await packOffice(parts)
  dl('ACS_PLR_Study_'+new Date().toISOString().slice(0,10)+'.xlsx',blob)
- toast('Excel ready · '+data.length+' records · 15 sheets')
+ toast('Excel ready · '+data.length+' records · 16 sheets')
  }catch(err){console.error(err);toast('Excel export failed. Try an updated browser or use CSV.')}
 }
 
@@ -1083,7 +1185,7 @@ function audit(){
 function reports(){
  const a=reportRows=P.filter(p=>match('acs',p.acs)&&(!filters.group||(filters.group==='Enrolled'?enrolled(p):filters.group==='Verified'?p._verified:p._status===filters.group)))
  const c=counts(a)
- return box(filter('group','All records',['Enrolled','Draft','Complete','Verified'])+filter('acs','All ACS types',types)+button('Print / PDF','pdf','p')+button('Excel · 15 sheets','excel','p')+button('Export CSV','csv','p')+button('Follow-up CSV','fuCSV'),'filters pale')+'<div class=three>'+metric('N',a.length,'list')+metric('Median PLR',median(values(a)),'line')+metric('Patients with complications',affected(a),'outcomes')+'</div><div class=two>'+box('<h2>ACS subtypes (N = '+a.length+')</h2>'+c.map((n,i)=>'<div class="flex key"><span style="width:8em">'+type({acs:types[i]})+'</span><div class=grow><div style="height:29px;background:var(--b);width:'+n*100/Math.max(...c,1)+'%"></div></div>'+n+'</div>').join(''))+box('<h2>Study reports</h2>'+['Enrolment summary','Complication summary','Missing data report','Coded dataset · no IPD or names'].map((t,i)=>'<div class="flex key"><span class=grow>'+t+'</span>'+button('↓ CSV','report:'+i)+'</div>').join(''))+'</div>'+box('<h2>Planned analyses</h2>'+table('Analysis|Status',['ROC and Youden index','AUC comparison','Logistic regression'].map(t=>tr([t,badge('Pending')]))))
+ return box(filter('group','All records',['Enrolled','Draft','Complete','Verified'])+filter('acs','All ACS types',types)+button('Print / PDF','pdf','p')+button('Excel · 16 sheets','excel','p')+button('Export CSV','csv','p')+button('Follow-up CSV','fuCSV'),'filters pale')+'<div class=three>'+metric('N',a.length,'list')+metric('Median PLR',median(values(a)),'line')+metric('Patients with complications',affected(a),'outcomes')+'</div><div class=two>'+box('<h2>ACS subtypes (N = '+a.length+')</h2>'+c.map((n,i)=>'<div class="flex key"><span style="width:8em">'+type({acs:types[i]})+'</span><div class=grow><div style="height:29px;background:var(--b);width:'+n*100/Math.max(...c,1)+'%"></div></div>'+n+'</div>').join(''))+box('<h2>Study reports</h2>'+['Enrolment summary','Complication summary','Missing data report','Coded dataset · no IPD or names'].map((t,i)=>'<div class="flex key"><span class=grow>'+t+'</span>'+button('↓ CSV','report:'+i)+'</div>').join(''))+'</div>'+box('<h2>Planned analyses</h2>'+table('Analysis|Status',['ROC and Youden index','AUC comparison','Logistic regression'].map(t=>tr([t,badge('Pending')]))))
 }
 function dl(name,blob){
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
@@ -1111,7 +1213,7 @@ function render(){
  const a=$('#app')
  if(!me){a.innerHTML=loginHtml();return}
  const [title,sub]=pages[view]
- const content=view in sections?formHtml():({home:()=>overview()+fuDashboard(),list:registry,queries,reports,audit,set:()=>box('<h2>Exports and backup</h2><div class=actions><button data-act=xlsx>Download Excel (.xlsx) · 15 sheets</button><button data-act=csv>Participant CSV</button><button data-act=fuCSV>Follow-up CSV</button></div>'+(me[2]==='Administrator'?'<label>Enrolment target<input type=number min=1 data-set=target value="'+target()+'"></label>':''))+setHtml()+fuSettings()+teamHtml()+dashHtml()})[view]()
+ const content=view in sections?formHtml():({home:()=>overview()+fuDashboard(),list:registry,queries,reports,audit,set:()=>box('<h2>Exports and backup</h2><div class=actions><button data-act=xlsx>Download Excel (.xlsx) · 16 sheets</button><button data-act=csv>Participant CSV</button><button data-act=fuCSV>Follow-up CSV</button></div>'+(me[2]==='Administrator'?'<label>Enrolment target<input type=number min=1 data-set=target value="'+target()+'"></label>':''))+setHtml()+fuSettings()+teamHtml()+dashHtml()})[view]()
  a.innerHTML='<aside>'+brand+'<h3>ACS–PLR Study</h3>'+Object.entries(pages).map(([k,p])=>button(icon(k)+(k==='home'?'Overview':p[0]),'go:'+k,k===view?'active':'')).join('')+'<div class=account>'+button('<span class=avatar>' +esc(me[1].split(' ').map(w=>w[0]).join(''))+'</span><span><b>'+esc(me[1])+'</b><br><small>'+esc(me[2])+' · Log out</small></span>','logout')+'</div></aside><main><div class=top><button id=menu aria-label="Menu" data-do=menu>'+icon('menu')+'</button><div class=grow><h1>'+title+'</h1><p>'+sub+'</p></div><button id=sync class=tag data-do=sync>'+syncLabel()+'</button>'+(['home','list'].includes(view)?button('＋　Add participant','new','p'):'')+'</div>'+content+'</main>'
  if(cur){side();fuRefresh();const b=$('.steps .on');if(b)b.parentElement.scrollLeft=b.offsetLeft-b.parentElement.offsetLeft-50};updateState()
 }
