@@ -1,0 +1,37 @@
+# LMV Biotech — ACS–PLR Clinical Data Hub
+Research EDC | Presentation and investigator guide | v2, 31 December 2026
+
+**Study:** Prognostic Value of the Admission Platelet-to-Lymphocyte Ratio for Predicting In-Hospital Complications Among Patients with Acute Coronary Syndrome: A Prospective Cohort Study.
+
+## Start here
+- [Live study sign-in](https://lokeshsharma199992-eng.github.io/LMV-BIOTECH/) — use the existing Supabase team account. Never show live patient records to an audience.
+- [Presentation demo](https://lokeshsharma199992-eng.github.io/LMV-BIOTECH/?demo=1) — no credentials needed; 42 generated fictitious records (39 marked enrolled), clearly labelled DEMO. Demo records and settings remain in this tab's session storage. No Supabase client is constructed in demo mode. Reset demo resets only synthetic records. Demo downloads have a DEMO_ prefix.
+- The operational recruitment target is 300; ensure the study protocol, approval and statistical analysis plan reflect the approved sample size.
+
+## Recommended college demonstration
+1. Open the isolated demo. Explain the enrolment target and data completeness, then filter by ACS subtype/residence.
+2. In the Overview, examine PLR distribution, low/normal/high PLR by residence, outcomes, scores, recruitment and follow-ups.
+3. Open **Participants → Case report forms** and review Eligibility, Admission, Labs, Scores, PCI, Outcomes, Medication and Review. The CRF subnavigation is collapsed unless opened.
+4. In Labs, enter fictitious absolute counts in cells/µL. PLR, NLR and SIRI are derived automatically. The supplied CRF reference ranges are prefilled; patient results are never fabricated in live mode. Confirm the institution's assay-specific troponin and BNP units/limits.
+5. In Risk scores, check inputs and calculation details. Demographics link automatically; TIMI selects the correct ACS model. HEART history and angiographic findings require investigator inputs. Original GRACE in-hospital point model is distinguished from official GRACE 2.0; record independently verified official values with the appropriate method if required by protocol. SYNTAX I requires complete lesion and angiographic confirmation; it must not be invented from an incomplete angiogram.
+6. In Review → Follow-up, choose Normal for the shorter workflow or Abnormal for the checklists. Use the timeline to compare repeat PLR. Do not treat unassessed checkboxes as No.
+7. Open **Statistical analysis**: descriptive, comparisons, correlations, ROC/AUC and logistic regression. Explain the findings as exploratory. Data Quality Center lists missing, inconsistent and review-required fields; open the relevant CRF or create a query. Patient timeline displays data stages, follow-up and recent audit activity.
+8. In **Reports**, choose a printable report (browser Print / Save as PDF). The filtered enrolled cohort export and original all-record registry exports are distinct. Download editable 17-sheet XLSX with five native charts; CSV and coded SPSS-ready CSV plus variable dictionary are also available.
+9. In **Settings & backup**, switch theme, adjust reference ranges, and download a private JSON backup. Never upload a backup to a public repository.
+
+## Data and analysis conventions
+- Enrolled records with a nonblank Study ID and no case-insensitive duplicate are included in the analytic cohort. A legacy completed record can be included under the existing enrolment logic, unless explicitly marked not enrolled. Raw registry exports retain the other records. Filters change the analytic view, not the stored records.
+- PLR = absolute platelet count / ALC; NLR = ANC / ALC; SIRI = ANC × monocyte count / ALC (absolute counts per µL). Missing/invalid inputs produce no result, not zero.
+- Temporary descriptive bands: PLR below 107 = Low; 107–225 inclusive = Normal; above 225 = High. Editable in Settings. These are research display bands supplied by the study team, not validated clinical thresholds. ROC cut-off is a separate setting, initially unset unless previously entered. Exploratory candidate thresholds do not overwrite it.
+- Primary composite: Yes when any of recurrent ischaemia/reinfarction, acute HF, cardiogenic shock, sustained VT/VF, stroke/TIA or in-hospital death is Yes. No only when all six are No; otherwise pending. CIN and bleeding are not in the composite.
+- Missing measured values are omitted pairwise for summaries/correlation and complete-case for regression; the relevant n is shown. No imputation. The dashboard's completeness denominator is a documented core field set rather than every CRF field. Risk score summaries use automatic totals when available, not mixed or unverified manually recorded values. TIMI STEMI and UA/NSTEMI remain separate.
+- Descriptive statistics: sample SD and linear-interpolated quantiles. Comparison tests: Welch t, Mann–Whitney U (asymptotic tie and continuity correction), one-way ANOVA, Kruskal–Wallis, Pearson chi-square without continuity correction, Fisher exact for 2×2. Pearson and Spearman correlations; test assumptions and multiple testing require investigator review.
+- ROC: higher scores predict the assessed composite, classification at score ≥ threshold, tied AUC comparisons and normal-approximation DeLong confidence interval. Youden candidate is chosen only for positive J. Paired AUC comparisons use paired complete cases for each comparator and correlated placement differences. No multiple-comparison adjustment. No external validation or automatic diagnosis.
+- Logistic regression: maximum-likelihood binary logistic model with Wald intervals, univariate PLR per 10 units or demonstration adjusted model (age and sex). It refuses insufficient event/non-event counts, singularity, constant predictors or unstable convergence. The adjustment model must be prespecified in the study analysis plan. A qualified statistician should validate final analyses independently.
+
+## Data handling and validation
+- Existing Supabase configuration, schema, login and record sync remain unchanged. No production reset, import, migration or deletion was performed for this release.
+- Study ID is the research identifier; do not include names, phone numbers, IPD number or identifying free text in exported or presentation material. Review reports before sharing. Do not treat the private JSON backup as a de-identified export.
+- Existing audit history and conflict protection are preserved. Revisions to verified data require a reason, retained in the audit trail, and invalidate verification. Client UI restricts explicit read-only roles; authoritative database row-level security, role and backup/restore policy must be validated by the study administrator. The app is not represented as GCP-certified or validated for clinical decision support.
+- Live restore is intentionally not exposed to avoid overwriting records. Rollback of the static app is possible through GitHub history without changing database rows.
+- Testing: synthetic browser interactions, isolated demo storage, mocked live sign-in, editable workbook structure and five chart definitions/cached counts, missing values and PLR cut-off boundaries; numerical fixtures independently checked against SciPy and maximum-likelihood logistic reference calculations. Microsoft Excel desktop rendering, live database permissions and clinician validation of risk score algorithms are outside the synthetic test coverage.
