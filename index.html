@@ -1217,6 +1217,34 @@ function appendDashboardCharts(parts,size,data){
  const fcell=(a,style,f,v)=>'<x:c r="'+a+'" s="'+style+'" t="'+(Number.isFinite(v)?'n':'str')+'"><x:f>'+esc(f)+'</x:f><x:v>'+esc(v??'')+'</x:v></x:c>'
  const replaceCell=(xml,a,cell)=>xml.replace(new RegExp('<x:c r="'+a+'"(?=[ >])[^>]*(?:/>|>[^]*?</x:c>)'),cell)
  let xml=parts[path]
+ // Cache source summary cells as well as chart points. Some spreadsheet viewers
+ // cannot recalculate every dependent worksheet when first opening an export.
+ const cacheCell=(a,value)=>{
+  const re=new RegExp('<x:c r="'+a+'"([^>]*?)>(<x:f>[^]*?<\/x:f>)(?:<x:v>[^]*?<\/x:v>)?<\/x:c>')
+  xml=xml.replace(re,(_,attrs,formula)=>'<x:c r="'+a+'"'+attrs.replace(/\s+t="[^"]*"/g,'')+' t="'+(Number.isFinite(value)?'n':'str')+'">'+formula+'<x:v>'+esc(value??'')+'</x:v></x:c>')
+ }
+ const acsLabels=['STEMI','NSTEMI','UA'],acsCounts=acsLabels.map(g=>cohort.filter(d=>String(d.mapped[4][9]??'').toUpperCase()===g).length)
+ const eventLabels=['Ischemia / reinfarction','Acute heart failure','Cardiogenic shock','Sustained VT / VF','Stroke / TIA','Death','CIN','Major bleeding']
+ const eventCounts=eventLabels.map((_,i)=>cohort.filter(d=>d.mapped[8][i+1]===1).length)
+ const plrs=cohort.map(plr).filter(v=>v!==null).sort((a,b)=>a-b),count=plrs.length
+ const med=count?((plrs[(count-1)>>1]+plrs[count>>1])/2):null
+ cacheCell('C6',cohort.length);cacheCell('D6',target());cacheCell('E6',target()>0?cohort.length/target():null)
+ cacheCell('C7',data.filter(d=>idOf(d)&&(d.mapped[2].slice(2,6).includes(0)||d.mapped[2].slice(6,12).includes(1)||d.mapped[2][12]===0)).length)
+ cacheCell('C8',data.filter(d=>idOf(d)&&freq.get(idOf(d))>1).length);cacheCell('C9',cohort.length-count)
+ const compYes=cohort.filter(d=>composite(d)===1).length,compAssessed=cohort.filter(d=>composite(d)!==null).length
+ cacheCell('C10',cohort.length-compAssessed);cacheCell('C11',count?plrs.reduce((a,b)=>a+b,0)/count:null);cacheCell('C12',med)
+ acsCounts.forEach((v,i)=>cacheCell('H'+(6+i),v))
+ cacheCell('C15',compYes);cacheCell('D15',compAssessed);cacheCell('E15',compAssessed?compYes/compAssessed:null)
+ eventCounts.forEach((v,i)=>{const r=16+i,assessed=cohort.filter(d=>[0,1].includes(d.mapped[8][i+1])).length;cacheCell('C'+r,v);cacheCell('D'+r,assessed);cacheCell('E'+r,assessed?v/assessed:null)})
+ plrLabels.forEach((g,i)=>{const r=26+i,a=cohort.filter(d=>group(d)===g),n=a.filter(d=>composite(d)!==null).length,y=a.filter(d=>composite(d)===1).length
+  cacheCell('D'+r,cutoff===null?null:n);cacheCell('E'+r,cutoff===null||!n?null:y/n)})
+ cacheCell('C30',cutoff);cacheCell('C31',data.filter(d=>idOf(d)).length)
+ // Make the prerequisite and navigation visible even if a chart viewer hides
+ // drawing objects. The actual cut-off is never assumed or changed.
+ const classified=cohort.filter(d=>['High','Low'].includes(group(d))&&['urban','rural'].includes(String(d.mapped[3][3]??'').toLowerCase())).length
+ const status=cutoff===null?'ROC cut-off not set: PLR graphs pending':!classified?'No High/Low records with Urban/Rural residence':'ROC cut-off: '+cutoff
+ xml=replaceCell(xml,'G3',fcell('G3',5,'IF(Lists_Settings!C6="","ROC cut-off not set: PLR graphs pending",IF(SUM(C56:D57)=0,"No High/Low records with Urban/Rural residence","ROC cut-off: "&Lists_Settings!C6))',status))
+ xml=replaceCell(xml,'B4',studyCell('B4',5,'High/Low PLR by residence: click here (row 55)'))
  // Preserve existing High/Low/Equal formulas; populate their opening caches.
  plrLabels.forEach((_,i)=>{
   const r=26+i,a='C'+r,formula='IF(Lists_Settings!C6="","",COUNTIFS('+enr+',1,Labs_Indices!$T$2:$T$'+last+',B'+r+'))'
@@ -1254,6 +1282,7 @@ function appendDashboardCharts(parts,size,data){
  add+=row(59,{B:fcell('B59',2,'IF(Lists_Settings!C6="","Set ROC cut-off in Lists_Settings (C6) to populate this comparison.","Urban and Rural enrolled patients with classified admission PLR.")',cutoff===null?'Set ROC cut-off in Lists_Settings (C6) to populate this comparison.':'Urban and Rural enrolled patients with classified admission PLR.')})
  for(let r=60;r<=77;r++)add+=row(r,{})
  parts[path]=xml.replace('</x:sheetData>',add+'</x:sheetData>').replace('fitToHeight="1"','fitToHeight="0"')
+  .replace('<x:pageMargins','<x:hyperlinks><x:hyperlink ref="B4" location="\'Dashboard\'!B55" display="High/Low PLR by residence"/></x:hyperlinks><x:pageMargins')
  // Clone the workbook's existing editable column-chart style, then replace
  // only the title, links, caches and gridline/label formatting of new charts.
  const prototype=parts[chartDir+'chart1.xml']
@@ -1292,6 +1321,45 @@ function appendDashboardCharts(parts,size,data){
   .replace(/(<c:barChart>[^]*?)(<c:axId)/,'$1<c:gapWidth val="100"/><c:overlap val="0"/>$2')
   .replace('</c:plotArea>','</c:plotArea><c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>')
  parts[chartDir+'chart5.xml']=c
+ // Populate the original chart caches as well (they were empty in the template).
+ function loadCache(n,labels,values){
+  const path=chartDir+'chart'+n+'.xml'
+  const cat='<c:strCache><c:ptCount val="'+labels.length+'"/>'+labels.map((v,i)=>'<c:pt idx="'+i+'"><c:v>'+esc(v)+'</c:v></c:pt>').join('')+'</c:strCache>'
+  const val='<c:numCache><c:formatCode>0</c:formatCode><c:ptCount val="'+values.length+'"/>'+values.map((v,i)=>Number.isFinite(v)?'<c:pt idx="'+i+'"><c:v>'+v+'</c:v></c:pt>':'').join('')+'</c:numCache>'
+  parts[path]=parts[path].replace(/<c:strCache>[^]*?<\/c:strCache>/,cat).replace(/<c:numCache>[^]*?<\/c:numCache>/,val)
+ }
+ loadCache(1,acsLabels,acsCounts);loadCache(2,eventLabels,eventCounts)
+ // Canonical OOXML locations, relative relationships, explicit chart-axes
+ // settings and workbook showObjects improve cross-version Excel compatibility.
+ for(let n=1;n<=5;n++){
+  const old=chartDir+'chart'+n+'.xml',dest='xl/charts/chart'+n+'.xml'
+  let xml=parts[old]
+  if(!xml.includes('<c:grouping'))xml=xml.replace(/(<c:barDir val="col"\s*\/>)/,'$1<c:grouping val="clustered"/>')
+  if(!xml.includes('<c:dispBlanksAs'))xml=xml.replace(/(<c:plotVisOnly val="1"\s*\/>)/,'$1<c:dispBlanksAs val="gap"/>')
+  xml=xml.replace('<c:plotArea>','<c:plotArea><c:layout/>')
+   .replace(/(<c:catAx>[^]*?<c:crossAx\b[^>]*\/>)/,'$1<c:crosses val="autoZero"/>')
+   .replace(/(<c:valAx>[^]*?<c:crossAx\b[^>]*\/>)/,'$1<c:crosses val="autoZero"/>')
+   .replace(/<c:numFmt formatCode="General"\s*\/>/g,'<c:numFmt formatCode="0" sourceLinked="0"/>')
+  if(!xml.includes('<c:min val="0"'))xml=xml.replace(/(<c:valAx>[^]*?<c:scaling><c:orientation val="minMax"\s*\/>)/,'$1<c:min val="0"/>')
+  parts[dest]=xml;delete parts[old]
+  parts[rels]=parts[rels].replace('Target="/'+old+'"','Target="../charts/chart'+n+'.xml"')
+  parts['[Content_Types].xml']=parts['[Content_Types].xml'].replace('PartName="/'+old+'"','PartName="/'+dest+'"')
+ }
+ parts['xl/worksheets/_rels/sheet13.xml.rels']=parts['xl/worksheets/_rels/sheet13.xml.rels'].replace('Target="/xl/drawings/drawing1.xml"','Target="../drawings/drawing1.xml"')
+}
+// Dashboard is the last worksheet and selected on open, as requested.
+// Keep worksheet IDs/relationships unchanged and reindex only sheet-local
+// names, whose localSheetId is a zero-based position, not a sheet ID.
+function finalizeDashboardNavigation(parts){
+ const path='xl/workbook.xml'
+ let xml=parts[path],dash=xml.match(/<x:sheet\b[^>]*name="Dashboard"[^>]*\/>/)[0]
+ xml=xml.replace(dash,'').replace('</x:sheets>',dash+'</x:sheets>')
+ xml=xml.replace(/localSheetId="(\d+)"/g,(m,i)=>'localSheetId="'+(+i===12?16:+i>12?+i-1:+i)+'"')
+ xml=xml.replace('<x:sheets>','<x:workbookPr showObjects="all"/><x:bookViews><x:workbookView firstSheet="12" activeTab="16" showSheetTabs="1"/></x:bookViews><x:sheets>')
+ parts[path]=xml
+ const sheet='xl/worksheets/sheet13.xml'
+ parts[sheet]=parts[sheet].replace('<x:sheetView ','<x:sheetView tabSelected="1" ')
+  .replace('<x:sheetViews>','<x:dimension ref="A1:J77"/><x:sheetViews>')
 }
 
 async function xlsx(records=P){
@@ -1364,8 +1432,9 @@ async function xlsx(records=P){
   return '<x:row r="'+n+'" ht="42" customHeight="1">'+[x[1],x[2],x[4]||'',x[3],x[0]].map((v,k)=>studyCell(sheetCol(k)+n,6,v)).join('')+'</x:row>'
  }).join('')+'</x:sheetData>').replace('A1:E184','A1:E'+(184+definitions.length))
  unlockStudyWorkbook(parts)
+ finalizeDashboardNavigation(parts)
  const blob=await packOffice(parts)
- dl('ACS_PLR_Study_'+new Date().toISOString().slice(0,10)+'.xlsx',blob)
+ dl('ACS_PLR_Study_Dashboard_'+new Date().toISOString().slice(0,10)+'.xlsx',blob)
  toast('Excel ready · '+data.length+' records · 17 editable sheets')
  }catch(err){console.error(err);toast('Excel export failed. Try an updated browser or use CSV.')}
 }
@@ -1552,7 +1621,7 @@ function audit(){
 function reports(){
  const a=reportRows=P.filter(p=>match('acs',p.acs)&&(!filters.group||(filters.group==='Enrolled'?enrolled(p):filters.group==='Verified'?p._verified:p._status===filters.group)))
  const c=counts(a)
- return box(filter('group','All records',['Enrolled','Draft','Complete','Verified'])+filter('acs','All ACS types',types)+button('Print / PDF','pdf','p')+button('Excel · 17 editable sheets','excel','p')+button('Export CSV','csv','p')+button('Follow-up CSV','fuCSV'),'filters pale')+'<div class=three>'+metric('N',a.length,'list')+metric('Median PLR',median(values(a)),'line')+metric('Patients with complications',affected(a),'outcomes')+'</div><div class=two>'+box('<h2>ACS subtypes (N = '+a.length+')</h2>'+c.map((n,i)=>'<div class="flex key"><span style="width:8em">'+type({acs:types[i]})+'</span><div class=grow><div style="height:29px;background:var(--b);width:'+n*100/Math.max(...c,1)+'%"></div></div>'+n+'</div>').join(''))+box('<h2>Study reports</h2>'+['Enrolment summary','Complication summary','Missing data report','Coded dataset · no IPD or names'].map((t,i)=>'<div class="flex key"><span class=grow>'+t+'</span>'+button('↓ CSV','report:'+i)+'</div>').join(''))+'</div>'+box('<h2>Planned analyses</h2>'+table('Analysis|Status',['ROC and Youden index','AUC comparison','Logistic regression'].map(t=>tr([t,badge('Pending')]))))
+ return box(filter('group','All records',['Enrolled','Draft','Complete','Verified'])+filter('acs','All ACS types',types)+button('Print / PDF','pdf','p')+button('Excel · 17 sheets + 5 charts','excel','p')+button('Export CSV','csv','p')+button('Follow-up CSV','fuCSV'),'filters pale')+'<div class=three>'+metric('N',a.length,'list')+metric('Median PLR',median(values(a)),'line')+metric('Patients with complications',affected(a),'outcomes')+'</div><div class=two>'+box('<h2>ACS subtypes (N = '+a.length+')</h2>'+c.map((n,i)=>'<div class="flex key"><span style="width:8em">'+type({acs:types[i]})+'</span><div class=grow><div style="height:29px;background:var(--b);width:'+n*100/Math.max(...c,1)+'%"></div></div>'+n+'</div>').join(''))+box('<h2>Study reports</h2>'+['Enrolment summary','Complication summary','Missing data report','Coded dataset · no IPD or names'].map((t,i)=>'<div class="flex key"><span class=grow>'+t+'</span>'+button('↓ CSV','report:'+i)+'</div>').join(''))+'</div>'+box('<h2>Planned analyses</h2>'+table('Analysis|Status',['ROC and Youden index','AUC comparison','Logistic regression'].map(t=>tr([t,badge('Pending')]))))
 }
 function dl(name,blob){
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
