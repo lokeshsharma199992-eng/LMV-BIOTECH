@@ -778,16 +778,23 @@ const visitsOf=p=>p._lmvVisits||[], draftOf=p=>p._lmvDraft||{}, visitChron=(a,b)
 const fuButton=(label,cmd,on=false)=>`<button type="button" data-fcmd="${cmd}" class="${on?'p':''}">${label}</button>`
 const getFuSettings=()=>ld('followup_ranges',{})
 const cutOf=()=>N(getFuSettings().cut)
+// Descriptive study reference limits, user-specified and editable; separate
+// from the final ROC-derived threshold and patient-level classification.
+const temporaryPLRRange=()=>{
+ const v=getFuSettings(),lo=N(v.plrRefMin),hi=N(v.plrRefMax)
+ return lo!==null&&hi!==null&&lo>=0&&hi>lo?[lo,hi]:[107,225]
+}
 const bounds=k=>[N(getFuSettings()[k+'Min'])??fuRanges[k][1],N(getFuSettings()[k+'Max'])??fuRanges[k][2]]
 function fuSettings(){
  const fields=Object.entries(fuRanges).map(([k,[name]])=>tr([name,...bounds(k).map((x,i)=>`<input type=number min=0 step=any required aria-label="${name} ${i?'upper':'lower'}" name="${k}${i?'Max':'Min'}" value="${x}">`)]) )
- return box(`<form id="fuRanges"><h2>Follow-up reference ranges</h2><p class=mu>Saved for this browser. Counts in cells/µL. Leave the PLR cut-off empty until ROC analysis.</p>${table('Measure|Lower|Upper',fields)}<label>PLR cut-off<input type=number name=cut min=0 step=any placeholder="Unset" value="${cutOf()??''}"></label><button class=p>Save ranges</button><p role=status></p></form>`)
+ fields.push(tr(['Temporary PLR reference range',...temporaryPLRRange().map((x,i)=>`<input type=number min=0 step=any required aria-label="Temporary PLR ${i?'upper':'lower'}" name="plrRef${i?'Max':'Min'}" value="${x}">`)]))
+ return box(`<form id="fuRanges"><h2>Follow-up reference ranges</h2><p class=mu>Saved for this browser. Counts in cells/µL. Temporary PLR reference limits drive descriptive Excel graphs only. Leave the separate PLR cut-off empty until ROC analysis.</p>${table('Measure|Lower|Upper',fields)}<label>PLR cut-off<input type=number name=cut min=0 step=any placeholder="Unset" value="${cutOf()??''}"></label><button class=p>Save ranges</button><p role=status></p></form>`)
 }
 document.addEventListener('submit',e=>{
  if(e.target.id!=='fuRanges')return
  e.preventDefault()
  const vals=Object.fromEntries(new FormData(e.target)),status=e.target.querySelector('p[role]')
- if(Object.keys(fuRanges).some(k=>+vals[k+'Min']>=+vals[k+'Max'])||+vals.lymphMax>100||(vals.cut!==''&&+vals.cut<=0)){status.textContent='Check bounds and cut-off.';return}
+ if(Object.keys(fuRanges).some(k=>+vals[k+'Min']>=+vals[k+'Max'])||+vals.lymphMax>100||vals.plrRefMin===''||vals.plrRefMax===''||+vals.plrRefMin<0||+vals.plrRefMax<=+vals.plrRefMin||(vals.cut!==''&&+vals.cut<=0)){status.textContent='Check bounds and cut-off.';return}
  if(sv('followup_ranges',vals))status.textContent='Saved in this browser.'
 })
 function fuCalc(p,f){
@@ -1197,7 +1204,7 @@ function unlockStudyWorkbook(parts){
 // or mutation of patient records; the workbook remains editable offline.
 function appendDashboardCharts(parts,size,data){
  const path='xl/worksheets/sheet13.xml',drawing='xl/drawings/drawing1.xml',rels='xl/drawings/_rels/drawing1.xml.rels',chartDir='xl/drawings/charts/'
- const cutoff=cutOf(),last=size+1,enr='Demographics_History!$T$2:$T$'+last,res='Demographics_History!$D$2:$D$'+last,out='Outcomes!$N$2:$N$'+last
+ const [refLo,refHi]=temporaryPLRRange(),cutoff=cutOf(),last=size+1,enr='Demographics_History!$T$2:$T$'+last,res='Demographics_History!$D$2:$D$'+last,out='Outcomes!$N$2:$N$'+last
  // Chart and formula caches reflect the actual exported rows, not demo data.
  // Excel recalculates the formulas from the linked source cells on open/edit.
  const freq=new Map(),idOf=d=>String(d.mapped[2][0]??'').toLowerCase()
@@ -1241,10 +1248,11 @@ function appendDashboardCharts(parts,size,data){
  cacheCell('C30',cutoff);cacheCell('C31',data.filter(d=>idOf(d)).length)
  // Make the prerequisite and navigation visible even if a chart viewer hides
  // drawing objects. The actual cut-off is never assumed or changed.
- const classified=cohort.filter(d=>['High','Low'].includes(group(d))&&['urban','rural'].includes(String(d.mapped[3][3]??'').toLowerCase())).length
- const status=cutoff===null?'ROC cut-off not set: PLR graphs pending':!classified?'No High/Low records with Urban/Rural residence':'ROC cut-off: '+cutoff
- xml=replaceCell(xml,'G3',fcell('G3',5,'IF(Lists_Settings!C6="","ROC cut-off not set: PLR graphs pending",IF(SUM(C56:D57)=0,"No High/Low records with Urban/Rural residence","ROC cut-off: "&Lists_Settings!C6))',status))
- xml=replaceCell(xml,'B4',studyCell('B4',5,'High/Low PLR by residence: click here (row 55)'))
+ const status='Temporary PLR reference: '+refLo+'–'+refHi
+ const refValid='AND(COUNT(Lists_Settings!$C$18:$D$18)=2,Lists_Settings!$C$18>=0,Lists_Settings!$D$18>Lists_Settings!$C$18)'
+ xml=replaceCell(xml,'G3',fcell('G3',5,'IF('+refValid+',"Temporary PLR reference: "&Lists_Settings!C18&"–"&Lists_Settings!D18,"Check PLR reference limits in Lists_Settings (C18:D18)")',status))
+ xml=replaceCell(xml,'B4',studyCell('B4',5,'Temporary PLR by residence: click here (row 55)'))
+ xml=replaceCell(xml,'B25',studyCell('B25',17,'Final ROC PLR group'))
  // Preserve existing High/Low/Equal formulas; populate their opening caches.
  plrLabels.forEach((_,i)=>{
   const r=26+i,a='C'+r,formula='IF(Lists_Settings!C6="","",COUNTIFS('+enr+',1,Labs_Indices!$T$2:$T$'+last+',B'+r+'))'
@@ -1263,26 +1271,34 @@ function appendDashboardCharts(parts,size,data){
  add+=row(38,{B:studyCell('B38',2,'Unrecorded / other'),C:fcell('C38',2,'C6-SUM(C36:C37)',cohort.length-residenceCounts.reduce((a,b)=>a+b,0))})
  add+=row(39,{B:studyCell('B39',2,'Counts use enrolled records. Event rates use assessed primary outcomes.')})
  for(let r=40;r<=54;r++)add+=row(r,{})
- // Cross-tab: each row is one residence; each group is based on the same
- // editable ROC cut-off and enrollment rules as the preceding charts.
- const crossGroups=['High','Low','Equal'],crossCols=['C','D','E']
- const crossCounts=crossGroups.map(g=>resident.map(a=>cutoff===null?null:a.filter(d=>group(d)===g).length))
- const crossHead={B:studyCell('B55',17,'Residence')}
+ // Temporary reference-range cross-tab. Keep ROC-derived groups separate
+ // in the existing rows 25–33 and Labs_Indices PLR group. Missing labs are
+ // not classified. Inclusive lower/upper reference boundaries.
+ const crossGroups=['Low','Normal','High'],crossCols=['C','D','E']
+ const refGroup=d=>{const v=plr(d);return v===null?'':v<refLo?'Low':v>refHi?'High':'Normal'}
+ const crossCounts=crossGroups.map(g=>resident.map(a=>a.filter(d=>refGroup(d)===g).length))
+ const overallCounts=crossGroups.map(g=>cohort.filter(d=>refGroup(d)===g).length)
+ const crossHead={B:studyCell('B55',17,'Residence'),G:studyCell('G55',17,'Missing PLR')}
  crossGroups.forEach((g,j)=>{const c=crossCols[j];crossHead[c]=studyCell(c+'55',17,g)})
  add+=row(55,crossHead)
- resident.forEach((a,i)=>{
-  const r=56+i,cell={B:studyCell('B'+r,2,resLabels[i])}
+ const plrRange='Labs_Indices!$Q$2:$Q$'+last
+ const refCriteria=[plrRange+',"<"&Lists_Settings!$C$18',plrRange+',">="&Lists_Settings!$C$18,'+plrRange+',"<="&Lists_Settings!$D$18',plrRange+',">"&Lists_Settings!$D$18']
+ function rangeRow(r,i,a,label){
+  const cell={B:studyCell('B'+r,2,label)}
+  const criteria=enr+',1'+(i===null?'':','+res+',$B'+r)
   crossGroups.forEach((g,j)=>{
-   const c=crossCols[j],f='IF(Lists_Settings!C6="","",COUNTIFS('+enr+',1,'+res+',$B'+r+',Labs_Indices!$T$2:$T$'+last+','+c+'$55))'
-   cell[c]=fcell(c+r,2,f,crossCounts[j][i])
+   const c=crossCols[j],f='IF('+refValid+',COUNTIFS('+criteria+','+plrRange+',"<>",'+refCriteria[j]+'),"")'
+   cell[c]=fcell(c+r,2,f,i===null?overallCounts[j]:crossCounts[j][i])
   })
-  add+=row(r,cell)
- })
- add+=row(58,{B:studyCell('B58',2,'High and Low counts only in chart; Equal and missing PLR excluded.')})
- add+=row(59,{B:fcell('B59',2,'IF(Lists_Settings!C6="","Set ROC cut-off in Lists_Settings (C6) to populate this comparison.","Urban and Rural enrolled patients with classified admission PLR.")',cutoff===null?'Set ROC cut-off in Lists_Settings (C6) to populate this comparison.':'Urban and Rural enrolled patients with classified admission PLR.')})
+  cell.G=fcell('G'+r,2,'COUNTIFS('+criteria+','+plrRange+',"")',a.filter(d=>plr(d)===null).length)
+  return row(r,cell)
+ }
+ resident.forEach((a,i)=>{add+=rangeRow(56+i,i,a,resLabels[i])})
+ add+=rangeRow(58,null,cohort,'All enrolled (any residence)')
+ add+=row(59,{B:fcell('B59',2,'IF('+refValid+',"Low < "&Lists_Settings!C18&"; Normal "&Lists_Settings!C18&"–"&Lists_Settings!D18&"; High > "&Lists_Settings!D18&". Temporary analysis, not ROC.","Enter valid reference bounds in Lists_Settings C18:D18.")','Low < '+refLo+'; Normal '+refLo+'–'+refHi+'; High > '+refHi+'. Temporary analysis, not ROC.')})
  for(let r=60;r<=77;r++)add+=row(r,{})
  parts[path]=xml.replace('</x:sheetData>',add+'</x:sheetData>').replace('fitToHeight="1"','fitToHeight="0"')
-  .replace('<x:pageMargins','<x:hyperlinks><x:hyperlink ref="B4" location="\'Dashboard\'!B55" display="High/Low PLR by residence"/></x:hyperlinks><x:pageMargins')
+  .replace('<x:pageMargins','<x:hyperlinks><x:hyperlink ref="B4" location="\'Dashboard\'!B55" display="Temporary PLR by residence"/></x:hyperlinks><x:pageMargins')
  // Clone the workbook's existing editable column-chart style, then replace
  // only the title, links, caches and gridline/label formatting of new charts.
  const prototype=parts[chartDir+'chart1.xml']
@@ -1303,10 +1319,10 @@ function appendDashboardCharts(parts,size,data){
   parts[rels]=parts[rels].replace('</Relationships>','<Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="/'+chartDir+'chart'+n+'.xml" Id="'+id+'"/></Relationships>')
   parts['[Content_Types].xml']=parts['[Content_Types].xml'].replace('</Types>','<Override PartName="/'+chartDir+'chart'+n+'.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>')
  }
- chart(3,'Enrolled by PLR group',"'Dashboard'!$B$26:$B$28","'Dashboard'!$C$26:$C$28",plrLabels,groupCounts,1,5)
+ chart(3,'PLR by temporary reference range',"'Dashboard'!$C$55:$E$55","'Dashboard'!$C$58:$E$58",crossGroups,overallCounts,1,5)
  chart(4,'Enrolled by residence',"'Dashboard'!$B$36:$B$37","'Dashboard'!$C$36:$C$37",resLabels,residenceCounts,6,10)
- // A native clustered column chart with two independently editable series.
- chart(5,'High vs low PLR by residence (patients)',"'Dashboard'!$B$56:$B$57","'Dashboard'!$C$56:$C$57",resLabels,crossCounts[0],1,10,59,76)
+ // Three independent native chart series: low, within range and high.
+ chart(5,'Temporary PLR range by residence (patients)',"'Dashboard'!$B$56:$B$57","'Dashboard'!$C$56:$C$57",resLabels,crossCounts[0],1,10,59,76)
  let c=parts[chartDir+'chart5.xml']
  const first=c.match(/<c:ser>[^]*?<\/c:ser>/)[0]
  const ser=(idx,col,title,color,values)=>{
@@ -1316,7 +1332,7 @@ function appendDashboardCharts(parts,size,data){
    .replace(/<c:tx>[^]*?<\/c:tx>/,titleRef).replace('val="007773"','val="'+color+'"')
    .replace("'Dashboard'!$C$56:$C$57","'Dashboard'!$"+col+"$56:$"+col+"$57").replace(/<c:numCache>[^]*?<\/c:numCache>/,cache)
  }
- c=c.replace(first,ser(0,'C','High PLR','0C2646',crossCounts[0])+ser(1,'D','Low PLR','007773',crossCounts[1]))
+ c=c.replace(first,ser(0,'C','Low','3782C5',crossCounts[0])+ser(1,'D','Normal','007773',crossCounts[1])+ser(2,'E','High','0C2646',crossCounts[2]))
   .replace(/(<c:barDir val="col"\s*\/>)/,'$1<c:grouping val="clustered"/>')
   .replace(/(<c:barChart>[^]*?)(<c:axId)/,'$1<c:gapWidth val="100"/><c:overlap val="0"/>$2')
   .replace('</c:plotArea>','</c:plotArea><c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>')
@@ -1386,6 +1402,9 @@ async function xlsx(records=P){
  const xFlag=(col,op,row)=>'<x:conditionalFormatting sqref="'+col+'2:'+col+(size+1)+'"><x:cfRule type="expression" dxfId="0" priority="'+(row===16?31:32)+'" stopIfTrue="1"><x:formula>'+esc('AND(ISNUMBER('+col+'2),'+col+'2'+op+'Lists_Settings!$D$'+row+')')+'</x:formula></x:cfRule></x:conditionalFormatting>'
  parts[key(5)]=parts[key(5)].replace('<x:dataValidations',xFlag('M','>',16)+xFlag('N','>=',17)+'<x:dataValidations')
  const controls={C5:target(),C6:cutOf()}
+ const [refLo,refHi]=temporaryPLRRange()
+ const extraRangeCells={B18:studyCell('B18',2,'Temporary PLR reference'),C18:studyCell('C18',44,refLo),D18:studyCell('D18',44,refHi),E18:studyCell('E18',2,'ratio'),F18:studyCell('F18',2,'Inclusive; temporary description, not ROC')}
+ parts[key(15)]=parts[key(15)].replace(/<x:c r="([B-F]18)" s="2"\/>/g,(m,a)=>extraRangeCells[a]||m)
  for(const [field,row] of Object.entries({alc:10,lymph:12,platelets:14,tlc:15}))[controls['C'+row],controls['D'+row]]=bounds(field)
  parts[key(15)]=parts[key(15)].replace(/<x:c r="([CD]\d+)" s="44"(?:\/>| t="n">.*?<\/x:c>)/g,(s,a)=>a in controls?studyCell(a,44,controls[a]):s)
  for(let i=2;i<=12;i++){
