@@ -141,6 +141,8 @@ aside .account small{font-size:13px}
 @media(max-width:520px){.rs-check-grid{grid-template-columns:1fr}.rs-check-foot button{width:100%}}
 .syn-total{display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between;background:#e5f5f1;border:1px solid #91c8bc;border-radius:12px;padding:16px;margin:12px 0}.syn-total>div:first-child{display:grid;gap:3px}.syn-total strong{font-size:36px;color:#087c71;line-height:1.1}.syn-total span{font-size:13px}.syn-total>div:last-child{flex:1;min-width:170px}.syn-lesion{margin-top:14px;padding:14px}.syn-lesion h3{margin:12px 0 8px}.syn-segs{margin:12px 0;display:grid;gap:12px}.syn-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}.syn-chips button{min-height:40px;border:1px solid var(--bd);background:white;color:var(--fg);white-space:normal;text-align:left;font-size:13px;padding:8px 10px}.syn-chips button.syn-on{background:#def4ed;color:#07594e;border-color:#0b8c7f;font-weight:700}.syn-chips button:disabled{opacity:.45}.syn-lesion .actions{flex-wrap:wrap}.syn-lesion .grid{align-items:start}.syn-total .mu{max-width:420px}@media(max-width:600px){.syn-chips button{flex:1 1 40%}.syn-lesion{padding:10px}.syn-total{padding:12px}.syn-total>div:last-child{min-width:100%}}
 .timi-live-total{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;margin:14px 0}.timi-live-total>div:first-child{display:grid;gap:3px;min-width:140px}.timi-live-total strong{font-size:32px;color:#007872;line-height:1.1}.timi-live-total>div:last-child{flex:1;min-width:180px}.timi-table{border:1px solid var(--bd);border-radius:10px;overflow:hidden;margin:14px 0}.timi-table-head,.timi-row{display:grid;grid-template-columns:minmax(185px,1.15fr) minmax(150px,1fr) minmax(60px,.2fr);gap:14px;align-items:center;padding:12px}.timi-table-head{background:#e5edf4;font-size:.85em}.timi-row{border-top:1px solid var(--bd)}.timi-criterion{display:grid;gap:4px}.timi-criterion small{color:var(--mu);line-height:1.35}.timi-evidence{display:grid;gap:7px;min-width:0}.timi-evidence label{font-size:.89em}.timi-evidence input,.timi-evidence select{width:100%;min-width:0}.timi-evidence .yn button{min-height:42px}.timi-awarded{text-align:center}.timi-point{display:inline-flex;min-width:42px;min-height:40px;border-radius:10px;align-items:center;justify-content:center;font-weight:700;font-size:19px}.timi-positive{background:#d8f2e9;color:#087365}.timi-zero{background:#e7edf4;color:#44536a}.timi-pending{background:#fff0d7;color:#9d5c09}.timi-derived{padding:9px;background:#e8f5f0;border-radius:7px}.timi-fallback small{display:block;line-height:1.3}.timi-table-head b:last-child{text-align:center}.timi-bottom{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-radius:8px;background:#dff3ec;color:#075b50;margin:10px 0}.timi-bottom strong{font-size:25px}@media(max-width:600px){.timi-table-head{display:none}.timi-row{grid-template-columns:minmax(0,1fr) 50px;gap:8px;padding:10px}.timi-criterion{grid-column:1/-1}.timi-awarded{grid-column:2;grid-row:2}.timi-live-total>div:last-child{min-width:100%}.timi-evidence .yn button{min-width:0}.timi-point{min-width:38px}}
+#linkedRisk h2{margin:0}.linked-sources{gap:12px}.linked-sources .box{margin:0;background:white}.linked-fields{display:grid;gap:5px;margin-top:10px}.linked-fields>div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--bd);padding:5px 0}.linked-fields b{text-align:right;overflow-wrap:anywhere}.linked-fields span{color:#536579}.linked-sources .flex button{min-height:32px;padding:4px 8px}.syn-lesion [data-syn-missing]{font-size:.9em;line-height:1.4}
+@media(max-width:850px){.linked-sources{grid-template-columns:1fr}}
 </style></head><body>
 <div id="app"></div><div id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -483,34 +485,55 @@ const rsSegments={
  '11':['Proximal LCX',1.5,2.5],'12':['Intermediate',1,1],'12a':['Obtuse marginal a',1,1],'12b':['Obtuse marginal b',1,1],
  '13':['Distal LCX',.5,1.5],'14':['Left PL',.5,1],'14a':['Left PL a',.5,1],'14b':['Left PL b',.5,1],'15':['Left PDA',null,1]
 }
-const rsLesionData=p=>{try{const a=JSON.parse(p.rs_lesions||'[]');return Array.isArray(a)&&a.every(x=>x&&typeof x==='object'&&!Array.isArray(x))?a:null}catch{return null}}
+const rsLesionData=p=>{try{const a=Array.isArray(p.rs_lesions)?p.rs_lesions:JSON.parse(p.rs_lesions||'[]');return Array.isArray(a)&&a.every(x=>x&&typeof x==='object'&&!Array.isArray(x))?a:null}catch{return null}}
 const rsLesions=p=>rsLesionData(p)||[]
 const rsSegmentIDs=l=>String(l.segments||'').toLowerCase().split(/[ ,;]+/).filter(Boolean)
-function rsLesion(d,l){
- const dom=d==='Right'?1:d==='Left'?2:0
- if(!dom)return null
- const ids=rsSegmentIDs(l),ws=ids.map(id=>rsSegments[id]?.[dom])
- if(!ids.length||new Set(ids).size!==ids.length||ws.some(x=>x===null||x===undefined)||!['Partial','Total'].includes(l.stenosis)||(l.stenosis==='Total'&&ids.length!==1))return null
- const common=['ostial','tortuous','long','calcified','thrombus'].map((k,i)=>rsMul(rsBinary(l[k]),[1,2,1,2,1][i]))
- const tri=rsNumber(l.tri,0,4),bi=rsNumber(l.bi,0,2),angle=bi===0?0:rsBinary(l.angle),diff=rsNumber(l.diffuse,0,25)
- if([tri,bi,angle,diff].includes(null)||[tri,bi,diff].some(x=>!Number.isInteger(x)))return null
- // One bifurcation or trifurcation classification per lesion.
- if(tri&&bi)return null
- if(l.stenosis==='Total'&&diff!==0)return null
- let oc=0
- if(l.stenosis==='Total'){
-  oc=rsSum([...['old','blunt','bridge','smallbranch'].map(k=>rsBinary(l[k])),rsNumber(l.nonvisible,0,25)])
-  if(oc===null||!Number.isInteger(oc))return null
+function rsLesionDetail(d,l){
+ const dom=d==='Right'?1:d==='Left'?2:0,ids=rsSegmentIDs(l),ws=ids.map(id=>rsSegments[id]?.[dom])
+ const missing=[],invalid=[]
+ if(!dom)missing.push('dominance')
+ if(!ids.length)missing.push('coronary segment')
+ if(ids.length&&(new Set(ids).size!==ids.length||dom&&ws.some(x=>x===null||x===undefined)))invalid.push('segment selection')
+ if(!['Partial','Total'].includes(l.stenosis))missing.push('stenosis')
+ if(l.stenosis==='Total'&&ids.length!==1&&ids.length)invalid.push('one starting segment for occlusion')
+ const base=dom&&ids.length&&ws.every(x=>x!==null&&x!==undefined)&&new Set(ids).size===ids.length&&['Partial','Total'].includes(l.stenosis)&&!(l.stenosis==='Total'&&ids.length!==1)?ws.reduce((sum,x)=>sum+x,0)*(l.stenosis==='Total'?5:2):null
+ const read=(k,label,max=1)=>{
+  const raw=l[k],v=max===1?rsBinary(raw):rsNumber(raw,0,max)
+  if(v===null){(raw===null||raw===undefined||String(raw).trim()===''?missing:invalid).push(label);return null}
+  if(!Number.isInteger(v)){invalid.push(label);return null}
+  return v
  }
- return rsSum([ws.reduce((s,x)=>s+x,0)*(l.stenosis==='Total'?5:2),...common,tri?tri+2:0,bi,angle,diff,oc])
+ const common=['ostial','tortuous','long','calcified','thrombus'].map((k,i)=>rsMul(read(k,rsSynCommon[i][1]),[1,2,1,2,1][i]))
+ const tri=read('tri','trifurcation',4),bi=read('bi','bifurcation',2)
+ const angle=bi===0?0:bi===null?null:read('angle','bifurcation angle')
+ const diff=l.stenosis==='Total'?0:read('diffuse','diffuse / small-vessel segments',25)
+ if(tri&&bi)invalid.push('choose bifurcation OR trifurcation')
+ const oc=l.stenosis==='Total'?[...['old','blunt','bridge','smallbranch'].map((k,i)=>read(k,rsSynOcclusion[i][1])),read('nonvisible','non-visible distal segments',25)]:[]
+ const points=[base,...common,tri===null?null:tri?tri+2:0,bi,angle,diff,...oc]
+ const known=base===null||invalid.length?null:points.filter(v=>v!==null).reduce((sum,v)=>sum+v,0)
+ return {base,known,total:missing.length||invalid.length?null:rsSum(points),missing,invalid}
 }
+function rsLesion(d,l){return rsLesionDetail(d,l).total}
 function rsSyntaxProgress(p){
- if(p.angio!=='Yes'||!['Right','Left'].includes(p.rs_dom))return {total:null,ready:false,done:0,count:rsLesions(p).length}
  const lesions=rsLesionData(p)
- if(lesions===null)return {total:null,ready:false,done:0,count:0}
- const points=lesions.map(l=>rsLesion(p.rs_dom,l)),done=points.filter(v=>v!==null).length
- const ready=points.length>0&&done===points.length
- return {total:done?points.filter(v=>v!==null).reduce((a,b)=>a+b,0):null,ready,done,count:points.length}
+ if(!lesions||p.angio!=='Yes'||!['Right','Left'].includes(p.rs_dom))return {total:null,known:null,ready:false,done:0,count:lesions?.length||0}
+ const detail=lesions.map(l=>rsLesionDetail(p.rs_dom,l)),done=detail.filter(v=>v.total!==null).length,known=detail.filter(v=>v.known!==null)
+ return {total:done?detail.reduce((a,b)=>a+(b.total??0),0):null,known:known.length?known.reduce((a,b)=>a+b.known,0):null,ready:detail.length>0&&done===detail.length,done,count:detail.length}
+}
+// Never assume an absent finding during calculation. This transformation is
+// applied only when an investigator clicks an explicit confirmation button.
+function rsConfirmAbsent(a){
+ const b={...a}
+ const empty=k=>b[k]===null||b[k]===undefined||String(b[k]).trim()===''
+ for(const [k] of rsSynCommon)if(empty(k))b[k]='No'
+ for(const k of ['tri','bi','diffuse'])if(empty(k))b[k]='0'
+ if(Number(b.bi)>0&&empty('angle'))b.angle='No'
+ if(b.stenosis==='Total')b.diffuse='0'
+ return b
+}
+function rsSynReadyAfterConfirm(p){
+ const l=rsLesionData(p)
+ return !!l&&rsSyntaxProgress({...p,rs_lesions:JSON.stringify(l.map(rsConfirmAbsent))}).ready
 }
 function rsSyntax(p){
  if(p.angio!=='Yes'||!['Right','Left'].includes(p.rs_dom)||rsBinary(p.rs_all)!==1)return null
@@ -520,7 +543,7 @@ function rsSyntax(p){
  const q=rsSyntaxProgress(p);return q.ready?q.total:null
 }
 function rsKeepSyn(p){
- if(p.syn!==undefined&&p.syn!==null&&p.syn!==''){
+ if(p.syn!==undefined&&p.syn!==null&&p.syn!==''&&(p.syn_previous===undefined||p.syn_previous_mode==='auto')){
   p.syn_previous=p.syn;p.syn_previous_band=p.syn_cat||'';p.syn_previous_mode=p.rs_mode_syn||'recorded'
  }
 }
@@ -655,9 +678,16 @@ function rsGraceResult(p){
  const parts=rsGraceParts(p),g=rsClassic(p),miss=parts.filter(x=>x[1]===null).map(x=>x[0])
  return '<div id="graceAuto" class="box mint rs-live-output" style="margin-top:12px" aria-live="polite"><b>GRACE (in-hospital) · Automatic</b> <strong style="font-size:28px">'+(g===null?'Pending':g)+'</strong> '+(g===null?'':'<b>'+graceCatFromValue(g)+'</b>')+(miss.length?'<p class=warn>Waiting for: '+miss.join(', ')+'</p>':'<small class=mu> · Calculated from the admission record.</small>')+(rsManual(p,'grace')?'<p class=mu>Recorded GRACE value: '+esc(p.grace)+' · preserved separately; verify its version.</p>'+(g!==null?'<button type=button class=g data-rs-use="grace">Use automatic in-hospital points instead</button>':''):'')+'<details><summary>Show calculation</summary>'+table('Component|Points',parts.map(([l,v])=>tr([l,v===null?'—':v])))+'<p class=mu>Published in-hospital point score; not the GRACE 2.0 prediction model.</p></details></div>'
 }
+function rsLinkedContext(p){
+ const num=(k,unit='')=>p[k]===null||p[k]===undefined||p[k]===''?'—':esc(p[k])+(unit?' '+unit:'')
+ const yn=v=>v===null?'—':v===1?'Yes':'No'
+ const factors=rsRFValues(p),present=factors.filter(v=>v===1).length,assessed=factors.filter(v=>v!==null).length
+ const groups=[['Demographics & history',[['Age',num('age','years')],['Sex',num('sex')],['Residence',num('res')],['Weight',num('wt','kg')],['CAD factors',present+' present · '+assessed+'/6 assessed'],['Known CAD',yn(rsCAD(p))]]],['Admission & ECG',[['ACS type',num('acs')],['Systolic BP',num('sbp','mmHg')],['Diastolic BP',num('dbp','mmHg')],['Heart rate',num('hr','bpm')],['Killip class',num('killip')],['Cardiac arrest',yn(rsBinary(p.arrest))],['ST deviation',yn(rsST(p))],['Time to treatment',num('ttt','h')]]],['Admission labs',[['Creatinine',num('cr','mg/dL')],['Troponin I',num('trop','ng/mL')],['Elevated biomarkers',yn(rsElevated(p))],['HEART age points',rsAgePoints(p)??'—'],['TIMI age points',(p.acs==='STEMI'?rsStAge(p):['UA','NSTEMI'].includes(p.acs)?rsThreshold(p.age,0,120,n=>n>=65):null)??'—']]]]
+ return '<div id="linkedRisk" class="box pale"><div class=flex><h2 class=grow>Linked patient details</h2><b class=ok>↻ Automatically reused</b></div><p class=mu>These are the same saved fields from the participant, admission and lab sections. No second entry is required. Edit a value in either section and all applicable score components update.</p><div class="three linked-sources">'+groups.map(([title,items],i)=>'<section class=box><div class=flex><b class=grow>'+title+'</b><button type=button class=g data-do="step:'+i+'">Edit</button></div><div class=linked-fields>'+items.map(([l,v])=>'<div><span>'+l+'</span><b>'+v+'</b></div>').join('')+'</div></section>').join('')+'</div></div>'
+}
 function rsRiskHtml(){
  const p=cur,st=p.acs==='STEMI',ua=['NSTEMI','UA'].includes(p.acs)
- let out=rsTimiPanel(p)
+ let out=rsLinkedContext(p)+rsTimiPanel(p)
  out+='<div class=card><h2>GRACE and shared admission inputs</h2><p class=mu>Recorded patient values are reused across all scores. New inputs stay blank until recorded. Incomplete findings are not assumed to be negative.</p><div class=grid>'+(!st&&!ua?inp('age','Age (years)',{t:'number'}):'')+(!st?inp('sbp','Systolic BP (mmHg)',{t:'number'})+inp('hr','Heart rate (bpm)',{t:'number'})+pick('killip','Killip class',['I','II','III','IV']):'')+inp('cr','Creatinine (mg/dL)',{t:'number'})+inp('trop','Admission troponin I (ng/mL)',{t:'number'})+rsYes('arrest','Cardiac arrest on admission')+rsYes('stdevg','ST deviation on admission (GRACE)')+(!ua?rsYes('elevtrop','Elevated cardiac biomarkers (optional clinician confirmation, including CK-MB)'):'')+'<p class=mu>Explicit biomarker confirmation takes precedence over the troponin-based flag. Tap selected Yes/No again to return to lab-based calculation.</p><div><label>Troponin assay upper reference limit (ng/mL)</label><input type="number" min="0.000000001" step="any" data-k="rs_trop_uln" value="'+esc(rsULN(p))+'"><small class=mu>CRF reference 0–12 ng/mL. Verify the actual assay-specific upper limit and units before interpreting scores.</small></div></div>'+rsGraceResult(p)+'<details><summary>Optional recorded / official GRACE 2.0 score</summary><p class=mu>Automatic in-hospital points remain visible separately. The official GRACE 2.0 prediction is a different model.</p>'+inp('grace','Recorded GRACE value',{t:'number'})+' <a href="https://qxmd.com/calculate/calculator_262/grace" target="_blank" rel="noopener noreferrer">Open GRACE 2.0 calculator</a></details></div>'
  out+='<div class="card rs-check-card"><h2>CAD risk factors and history</h2><p class=mu>Tick present findings. After checking the source record, confirm the remaining unchecked items as No; otherwise they stay unassessed. TIMI UA/NSTEMI counts the first five CAD risk factors, not obesity. HEART includes obesity.</p>'+rsCheckGroup('factors','CAD risk factors')+rsCheckGroup('history','Relevant history and ECG findings')+'</div>'
  out+='<div class=card><h2>HEART</h2><div class=grid>'+rsSelect('h_hist','History (clinician assessment)',[['0','Slightly suspicious (0)'],['1','Moderately suspicious (1)'],['2','Highly suspicious (2)']])+rsSelect('h_ecg','ECG assessment',[['0','Normal (0)'],['1','Nonspecific repolarization disturbance (1)'],['2','Significant ST deviation (2)']])+rsYes('atherosclerosis','Established atherosclerotic disease (HEART)')+rsSelect('h_risk','Risk points only if full CAD history unavailable',[['0','No risk factors (0)'],['1','1–2 factors (1)'],['2','≥3 or established atherosclerosis (2)']])+rsSelect('h_trop','Troponin points only if assay result unavailable',[['0','≤ limit (0)'],['1','1–3× limit (1)'],['2','>3× limit (2)']])+'</div>'+rsHeartResult(p)+'<p class=mu><a href="https://www.heartscore.nl/en/" target="_blank" rel="noopener noreferrer">HEART reference</a> · Research documentation, not diagnosis or treatment advice.</p></div>'
@@ -674,8 +704,8 @@ function rsRefreshSynLive(){
  for(const selector of ['.syn-total','[data-syn-confirm]']){
   const from=panel.querySelector(selector),to=temp.querySelector(selector);if(from&&to)from.replaceWith(to)
  }
- for(const badge of panel.querySelectorAll('[data-syn-points]')){
-  const to=temp.querySelector('[data-syn-points="'+badge.dataset.synPoints+'"]');if(to)badge.replaceWith(to)
+ for(const selector of ['data-syn-points','data-syn-missing'])for(const el of panel.querySelectorAll('['+selector+']')){
+  const to=temp.querySelector('['+selector+'="'+el.getAttribute(selector)+'"]');if(to)el.replaceWith(to)
  }
 }
 function rsSynChange(lesions,coverage=false,live=false){
@@ -685,7 +715,7 @@ function rsSynChange(lesions,coverage=false,live=false){
  if(live){side();rsRefreshSynLive()}else rsSynRender()
 }
 function rsSyntaxHtml(){
- const p=cur,l=rsLesions(p),q=rsSyntaxProgress(p),final=rsSyntax(p),dom=p.rs_dom==='Right'?1:p.rs_dom==='Left'?2:0
+ const p=cur,l=rsLesions(p),q=rsSyntaxProgress(p),final=rsSyntax(p),canConfirm=rsSynReadyAfterConfirm(p),dom=p.rs_dom==='Right'?1:p.rs_dom==='Left'?2:0
  if(p.angio!=='Yes')return ''
  const select=(i,k,label,items,v)=>'<label>'+esc(label)+'<select data-rs-lesion="'+i+'|'+k+'"><option value="">— Not assessed —</option>'+items.map(([a,b])=>'<option value="'+esc(a)+'" '+(String(v??'')===String(a)?'selected':'')+'>'+esc(b)+'</option>').join('')+'</select></label>'
  const buttons=(i,k,label,items,v)=>'<div><label>'+esc(label)+'</label><div class="yn rs-direct" role="group" aria-label="'+esc(label)+'">'+items.map(([a,b])=>'<button type="button" data-syn-pick="'+i+'|'+k+'|'+esc(a)+'" class="'+(String(v??'')===a?'on':'')+'" aria-pressed="'+(String(v??'')===a)+'">'+esc(b)+'</button>').join('')+'</div></div>'
@@ -695,27 +725,27 @@ function rsSyntaxHtml(){
  const groups=[['RCA / PDA / posterolateral',['1','2','3','4','16','16a','16b','16c']],['Left main / LAD / diagonals',['5','6','7','8','9','9a','10','10a']],['LCX / marginal branches',['11','12','12a','12b','13','14','14a','14b','15']]]
  const segs=(a,i)=>{const ids=rsSegmentIDs(a);return '<div class="syn-segs"><b>Diseased coronary segment'+(a.stenosis==='Total'?' (starting segment only)':'s')+'</b>'+(!dom?'<p class=warn>Select coronary dominance first.</p>':'')+groups.map(([name,keys])=>'<div><small class=mu>'+name+'</small><div class="syn-chips">'+keys.filter(k=>!dom||rsSegments[k][dom]!==null||ids.includes(k)).map(k=>'<button type="button" data-syn-segment="'+i+'|'+k+'" class="'+(ids.includes(k)?'syn-on':'')+'" aria-pressed="'+ids.includes(k)+'" '+(!dom||rsSegments[k][dom]===null&&!ids.includes(k)?'disabled':'')+'>'+k+' · '+esc(rsSegments[k][0])+(ids.includes(k)?' ✓':'')+'</button>').join('')+'</div></div>').join('')+(ids.some(k=>!rsSegments[k]||dom&&rsSegments[k][dom]===null)?'<p class=warn>Some saved segment codes are invalid for this dominance. Clear and reselect them.</p><button type=button class=g data-syn-reset-segments="'+i+'">Clear selected segments</button>':'')+'</div>'}
  const manual=rsManual(p,'syn')
- return '<div class=card id=syntaxPanel><h2>SYNTAX I · Automatic score</h2><p class=mu>Use the pre-PCI angiogram. Review both coronary trees: count lesions with ≥50% narrowing in vessels ≥1.5 mm. Separate lesions only when ≥3 reference-vessel diameters apart. Select segments and tick findings; the score updates as you go.</p><div class=syn-total aria-live="polite"><div><small>'+ (final!==null?'Calculated total':q.total!==null?'Provisional points · not final':'Calculated score')+'</small><strong>'+ (final!==null?final:q.total!==null?q.total:'—')+'</strong><span>'+ (final!==null?esc(rsBand(final))+' complexity · '+(manual?'recorded value retained':'automatically saved') :q.done+' / '+q.count+' lesions fully assessed')+'</span></div><div class=mu>'+ (final!==null?'Angiographic review confirmed.':q.ready?'All entered lesions calculated. Confirm the complete angiogram below.':'Complete lesion details below; missing findings are not scored as absent.')+'</div></div><div class=grid>'+buttons(-1,'rs_dom','Coronary dominance',[['Right','Right'],['Left','Left']],p.rs_dom)+'</div>'+l.map((a,i)=>{
- const points=rsLesion(p.rs_dom,a),isTotal=a.stenosis==='Total'
- return '<section class="box syn-lesion"><div class="rs-check-head"><h3>Lesion '+(i+1)+'</h3><b data-syn-points="'+i+'" class="'+(points===null?'mu':'ok')+'">'+(points===null?'Pending':points+' points')+'</b></div>'+buttons(i,'stenosis','Diameter stenosis',[['Partial','50–99%'],['Total','100% occlusion']],a.stenosis)+segs(a,i)+(isTotal?'<p class=mu>Choose only the segment where the total occlusion starts. Do not score hidden distal lesions. Record the occlusion age, stump, collaterals, side branch and non-visible distal segments.</p><div class=grid>'+rsSynOcclusion.map(([k,t])=>yn(i,k,t,a[k])).join('')+entry(i,'nonvisible','Non-visible distal segments (count)',a.nonvisible)+'</div>':'')+'<h3>Lesion complexity</h3><div class=rs-check-grid>'+rsSynCommon.map(([k,t])=>tick(a,i,k,t)).join('')+'</div><div class=grid style="margin-top:12px">'+select(i,'tri','Trifurcation · diseased branches',[[0,'None'],[1,'1'],[2,'2'],[3,'3'],[4,'4']],a.tri)+select(i,'bi','Bifurcation · Medina classification',[[0,'None'],[1,'100 / 010 / 110'],[2,'111 / 001 / 101 / 011']],a.bi)+(Number(a.bi)>0?yn(i,'angle','Bifurcation angle <70°',a.angle):'')+(isTotal?'<div><label>Diffuse / small vessels</label><p class=mu>0 for totally occluded vessel (per tutorial).</p></div>':entry(i,'diffuse','Diffuse / small-vessel segments (count)',a.diffuse))+'</div><p class=mu>Tick present findings. Use the button below only after reviewing the remaining complexity features and confirming they are absent. Occlusion-specific details still require separate assessment.</p><div class=actions><button type=button class=g data-syn-simple="'+i+'">Confirm remaining complexity absent</button><button type=button class=g data-rs-remove="'+i+'">Remove lesion</button></div></section>'
- }).join('')+'<div class=actions><button type=button class=g data-rs-add '+(!dom?'disabled':'')+'>＋ Add lesion</button>'+(!l.length&&dom?'<button type=button class=g data-syn-zero>No qualifying lesions · confirm both trees reviewed</button>':'')+'</div>'+(!l.length&&final===null?'<p class=mu>Add each qualifying lesion, or explicitly confirm there are none. No score is assumed from an empty list.</p>':'')+(rsLesionData(p)===null?'<p class=warn>Saved lesion data cannot be read. Do not confirm an empty angiogram. Existing recorded score is retained; review source data.</p>':'')+'<div class="box pale" style="margin-top:12px"><b>Complete angiographic review</b><p class=mu>Confirm all qualifying lesions have been entered after reviewing both coronary trees.</p><button type=button class=p data-syn-confirm '+(!q.ready||final!==null?'disabled':'')+'>'+(final!==null?'✓ Angiographic review confirmed':(manual?'Confirm complete angiogram & calculate total':'Confirm complete angiogram & save automatic total'))+'</button></div>'+(manual?'<div class=box><b>Previously recorded SYNTAX: '+esc(p.syn)+'</b><p class=mu>Retained until you explicitly choose the automatic result.</p>'+(final!==null?'<button type=button class=g data-rs-use="syn">Use automatic total (keep previous value in history)</button>':'')+'</div>':'')+'<details><summary>Manual recorded value / official calculator review</summary>'+inp('syn','Recorded SYNTAX score',{t:'number'})+(p.syn_previous!==undefined?'<p class=mu>Previous saved value: '+esc(p.syn_previous)+'</p>':'')+'<p class=mu>Local SYNTAX I calculation uses published weights and lesion features. Review the angiogram and verify against the <a href="https://www.syntaxscore.org/" target="_blank" rel="noopener noreferrer">official calculator and definitions</a> before research analysis. Not a treatment recommendation.</p></details><p class=mu><a href="https://doi.org/10.1093/eurheartj/ehy394" target="_blank" rel="noopener noreferrer">2018 ESC/EACTS scoring table</a> · <a href="https://www.syntaxscore.org/index.php/tutorial/definitions" target="_blank" rel="noopener noreferrer">Lesion definitions</a></p></div>'
+ return '<div class=card id=syntaxPanel><h2>SYNTAX I · Automatic score</h2><p class=mu>Use the pre-PCI angiogram. Review both coronary trees: count lesions with ≥50% narrowing in vessels ≥1.5 mm. Separate lesions only when ≥3 reference-vessel diameters apart. Select segments and tick findings; the score updates as you go.</p><div class=syn-total aria-live="polite"><div><small>'+ (final!==null?'Calculated total':q.known!==null?'Known points · provisional, not final':'Calculated score')+'</small><strong>'+ (final!==null?final:q.known!==null?q.known:'—')+'</strong><span>'+ (final!==null?esc(rsBand(final))+' complexity · '+(manual?'recorded value retained':'automatically saved') :q.done+' / '+q.count+' lesions fully assessed')+'</span></div><div class=mu>'+ (final!==null?'Angiographic review confirmed.':q.ready?'All entered lesions calculated. Confirm the complete angiogram below.':canConfirm?'The selected anatomy gives live points. Review and confirm all remaining unchecked complexity findings are absent to save the final total.':'Select dominance, stenosis and affected segments. Unassessed features remain pending.')+'</div></div><div class=grid>'+buttons(-1,'rs_dom','Coronary dominance',[['Right','Right'],['Left','Left']],p.rs_dom)+'</div>'+l.map((a,i)=>{
+ const detail=rsLesionDetail(p.rs_dom,a),points=detail.total,isTotal=a.stenosis==='Total'
+ return '<section class="box syn-lesion"><div class="rs-check-head"><h3>Lesion '+(i+1)+'</h3><b data-syn-points="'+i+'" class="'+(points===null?'mu':'ok')+'">'+(points===null?(detail.known===null?'Pending':detail.known+' known points · incomplete'):points+' points')+'</b></div><p data-syn-missing="'+i+'" class="'+(detail.invalid.length?'bad':'mu')+'">'+(detail.invalid.length?'Check: '+esc(detail.invalid.join(' · ')):detail.missing.length?'Still needed: '+esc(detail.missing.join(' · ')):'All lesion features assessed.')+'</p>'+buttons(i,'stenosis','Diameter stenosis',[['Partial','50–99%'],['Total','100% occlusion']],a.stenosis)+segs(a,i)+(isTotal?'<p class=mu>Choose only the segment where the total occlusion starts. Do not score hidden distal lesions. Record the occlusion age, stump, collaterals, side branch and non-visible distal segments.</p><div class=grid>'+rsSynOcclusion.map(([k,t])=>yn(i,k,t,a[k])).join('')+entry(i,'nonvisible','Non-visible distal segments (count)',a.nonvisible)+'</div>':'')+'<h3>Lesion complexity</h3><div class=rs-check-grid>'+rsSynCommon.map(([k,t])=>tick(a,i,k,t)).join('')+'</div><div class=grid style="margin-top:12px">'+select(i,'tri','Trifurcation · diseased branches',[[0,'None'],[1,'1'],[2,'2'],[3,'3'],[4,'4']],a.tri)+select(i,'bi','Bifurcation · Medina classification',[[0,'None'],[1,'100 / 010 / 110'],[2,'111 / 001 / 101 / 011']],a.bi)+(Number(a.bi)>0?yn(i,'angle','Bifurcation angle <70°',a.angle):'')+(isTotal?'<div><label>Diffuse / small vessels</label><p class=mu>0 for totally occluded vessel (per tutorial).</p></div>':entry(i,'diffuse','Diffuse / small-vessel segments (count)',a.diffuse))+'</div><p class=mu>Tick present findings. Use the button below only after reviewing the remaining complexity features and confirming they are absent. Occlusion-specific details still require separate assessment.</p><div class=actions><button type=button class=g data-syn-simple="'+i+'">Confirm remaining complexity absent</button><button type=button class=g data-rs-remove="'+i+'">Remove lesion</button></div></section>'
+ }).join('')+'<div class=actions><button type=button class=g data-rs-add '+(!dom?'disabled':'')+'>＋ Add lesion</button>'+(!l.length&&dom?'<button type=button class=g data-syn-zero>No qualifying lesions · confirm both trees reviewed</button>':'')+'</div>'+(!l.length&&final===null?'<p class=mu>Add each qualifying lesion, or explicitly confirm there are none. No score is assumed from an empty list.</p>':'')+(rsLesionData(p)===null?'<p class=warn>Saved lesion data cannot be read. Do not confirm an empty angiogram. Existing recorded score is retained; review source data.</p>':'')+'<div class="box pale" style="margin-top:12px"><b>Complete angiographic review</b><p class=mu>Review both coronary trees and all qualifying lesions. By confirming, you attest that all remaining unchecked complexity features are absent. Total occlusion-specific questions must be answered separately.</p><button type=button class=p data-syn-confirm '+(!canConfirm||(final!==null&&!manual)?'disabled':'')+'>'+(final!==null&&!manual?'✓ Angiographic review confirmed':final!==null&&manual?'Use confirmed automatic total (retain previous score)':'Confirm all lesions & unchecked absent · calculate and save')+'</button></div>'+(manual?'<div class=box><b>Previously recorded SYNTAX: '+esc(p.syn)+'</b><p class=mu>Retained until you explicitly choose the automatic result.</p>'+(final!==null?'<button type=button class=g data-rs-use="syn">Use automatic total (keep previous value in history)</button>':'')+'</div>':'')+'<details><summary>Manual recorded value / official calculator review</summary>'+inp('syn','Recorded SYNTAX score',{t:'number'})+(p.syn_previous!==undefined?'<p class=mu>Previous saved value: '+esc(p.syn_previous)+'</p>':'')+'<p class=mu>Local SYNTAX I calculation uses published weights and lesion features. Review the angiogram and verify against the <a href="https://www.syntaxscore.org/" target="_blank" rel="noopener noreferrer">official calculator and definitions</a> before research analysis. Not a treatment recommendation.</p></details><p class=mu><a href="https://doi.org/10.1093/eurheartj/ehy394" target="_blank" rel="noopener noreferrer">2018 ESC/EACTS scoring table</a> · <a href="https://www.syntaxscore.org/index.php/tutorial/definitions" target="_blank" rel="noopener noreferrer">Lesion definitions</a></p></div>'
 }
 
 function stepHtml(){const c=cur;let h='';
- if(step===0){h='<div class=grid>'+inp('sid','Study ID',{req:1})+inp('ipd','Hospital / IPD No. (sensitive)')+inp('denr','Date of Enrollment',{t:'date'})+inp('dadm','Date of Admission',{t:'date',req:1})+inp('ddis','Date of Discharge',{t:'date'})+inp('age','Age (yrs)',{t:'number',req:1})+pick('sex','Sex',['Male','Female'],1)+pick('res','Residence',['Urban','Rural'])+pick('ward','Ward / Unit',['Cardio','ICCU','Emergency','Other'])+'</div>';
+ if(step===0){h='<div class=grid>'+inp('sid','Study ID',{req:1})+inp('ipd','Hospital / IPD No. (sensitive)')+inp('denr','Date of Enrollment',{t:'date'})+inp('dadm','Date of Admission',{t:'date',req:1})+inp('ddis','Date of Discharge',{t:'date'})+inp('age','Age (yrs)',{t:'number',req:1})+pick('sex','Sex',['Male','Female'],1)+pick('res','Residence',['Urban','Rural'])+pick('ward','Ward / Unit',['Cardio','ICCU','Emergency','Other'])+inp('wt','Weight (kg)',{t:'number'})+'</div>'+box('<h2>Demographics & CAD history</h2><p class=mu>Enter these once. TIMI and HEART reuse these exact findings in Risk scores.</p>'+rsCheckGroup('factors','CAD risk factors')+rsCheckGroup('history','Relevant history and ECG findings')+'<div class=grid>'+rsYes('atherosclerosis','Established atherosclerotic disease (HEART)')+'</div>');
   const s=N(c.sbp),b=ld('bpbasis','Systolic');
   h+='<div class=card><b>B. Blood pressure category</b> <small class=mu>Normal ≤130 · High &gt;130 mmHg. Basis used for suggestion: '+b+' BP (change in Settings).</small><div class=grid style="margin-top:8px">'+pick('bpcat','Category',['Normal BP (≤130 mmHg)','High BP (>130 mmHg)'])+'</div>'+(((b==='Systolic'?s:N(c.dbp))!==null)?'<small class=mu>Suggested from entered '+b.toLowerCase()+' BP: '+((b==='Systolic'?s:N(c.dbp))>130?'High':'Normal')+'</small>':'')+'</div>'}
- if(step===1){h='<div class=card><b>Symptoms present</b><div class=grid>'+SYM.map(x=>chk(x[0],x[1])).join('')+'</div></div><div class=grid>'+inp('dur','Symptom duration',{t:'number'})+pick('durU','Duration unit',['hrs','days'])+pick('acs','Type of ACS',['STEMI','NSTEMI','UA'],1)+pick('killip','Killip class',['I','II','III','IV'])+inp('sbp','Systolic BP',{t:'number',u:'mmHg'})+inp('dbp','Diastolic BP',{t:'number',u:'mmHg'})+inp('hr','Heart rate',{t:'number',u:'/min'})+inp('spo2','SpO₂',{t:'number',u:'%'})+'</div><div class=card><b>Signs of heart failure</b><div class=grid>'+HF.map(x=>chk(x[0],x[1])).join('')+'</div></div><div class=card><b>ECG findings</b><div class=grid>'+ECG.map(x=>chk(x[0],x[1])).join('')+inp('arr','Arrhythmia (specify)')+rsYes('stdevg','ST deviation on admission (Yes/No)')+rsYes('arrest','Cardiac arrest on admission')+'</div></div>'}
- if(step===3){h=rsRiskHtml();if(c.angio==='Yes')h+=rsSyntaxHtml();else h+='<div class=card><h2>SYNTAX I</h2><p class=mu>Complete coronary angiography details in PCI first.</p><button class=g data-do="step:4">Open Angio / PCI</button></div>'}
+ if(step===1){h='<div class=card><b>Symptoms present</b><div class=grid>'+SYM.map(x=>chk(x[0],x[1])).join('')+'</div></div><div class=grid>'+inp('dur','Symptom duration',{t:'number'})+pick('durU','Duration unit',['hrs','days'])+pick('acs','Type of ACS',['STEMI','NSTEMI','UA'],1)+pick('killip','Killip class',['I','II','III','IV'])+inp('sbp','Systolic BP',{t:'number',u:'mmHg'})+inp('dbp','Diastolic BP',{t:'number',u:'mmHg'})+inp('hr','Heart rate',{t:'number',u:'/min'})+inp('spo2','SpO₂',{t:'number',u:'%'})+inp('ttt','Time from symptom onset to treatment',{t:'number',u:'hours'})+'</div><div class=card><b>Signs of heart failure</b><div class=grid>'+HF.map(x=>chk(x[0],x[1])).join('')+'</div></div><div class=card><b>ECG findings</b><div class=grid>'+ECG.map(x=>chk(x[0],x[1])).join('')+inp('arr','Arrhythmia (specify)')+rsYes('stdevg','ST deviation on admission (GRACE)')+rsYes('t_stdevn','ST deviation ≥0.5 mm (TIMI UA/NSTEMI)')+rsYes('t_ant_lbbb','Anterior STEMI or LBBB (TIMI STEMI)')+rsYes('arrest','Cardiac arrest on admission')+'</div></div>'}
+ if(step===3){h=rsRiskHtml();h+='<div class=card><h2>Coronary angiography · SYNTAX I</h2><p class=mu>Angiography status and lesion details are shared with PCI. Enter or review them here without changing pages.</p><div class=grid>'+inp('angio','Angiography performed?',{y:1})+'</div>'+(c.angio==='Yes'?'':c.angio==='No'?'<p class=mu>SYNTAX I is not applicable without angiography.</p>':'<p class=warn>Select the recorded angiography status.</p>')+'</div>';if(c.angio==='Yes')h+=rsSyntaxHtml()}
  if(step===4){const A=c.angio==='Yes',Pc=A&&c.pci==='Yes';h='<div class=grid>'+inp('angio','Angio done',{y:1})+'</div>';
-  h+=A?'<div class=grid style="margin-top:12px">'+inp('adate','Date of angiography',{t:'date'})+pick('aind','Indication',['Primary PCI','Early','Elective'])+pick('ira','IRA',['LAD','LCX','RCA','LM','Multi'])+pick('ves','Vessels involved',['1VD','2VD','3VD','LM']) +rsDerived('SYNTAX I (automatic / recorded)',rsManual(c,'syn')?c.syn:rsSyntax(c))+inp('pci','PCI done',{y:1})+(Pc?pick('tflow','Post-PCI TIMI flow',['0','1','2','3'])+inp('nrf','No-reflow / slow-flow',{y:1})+inp('cont','Contrast volume',{t:'number',u:'mL'}):'')+'</div>'+(c.pci==='No'?NA('PCI-specific fields'):''):(c.angio==='No'?NA('Angiography fields'):'<p class=mu>Choose Yes or No to continue.</p>')}
+  h+=A?'<div class=grid style="margin-top:12px">'+inp('adate','Date of angiography',{t:'date'})+pick('aind','Indication',['Primary PCI','Early','Elective'])+pick('ira','IRA',['LAD','LCX','RCA','LM','Multi'])+pick('ves','Vessels involved',['1VD','2VD','3VD','LM']) +'<div id="pciSyntaxValue">'+rsDerived('SYNTAX I (automatic / recorded)',rsManual(c,'syn')?c.syn:rsSyntax(c))+'</div>'+inp('pci','PCI done',{y:1})+(Pc?pick('tflow','Post-PCI TIMI flow',['0','1','2','3'])+inp('nrf','No-reflow / slow-flow',{y:1})+inp('cont','Contrast volume',{t:'number',u:'mL'}):'')+'</div>'+(c.pci==='No'?NA('PCI-specific fields'):''):(c.angio==='No'?NA('Angiography fields'):'<p class=mu>Choose Yes or No to continue.</p>')}
  if(step===4&&c.angio==='Yes')h+=rsSyntaxHtml();
  if(step===6){h='<p class=mu>Given during admission / at discharge (CRF wording): record one Yes/No per drug class.</p><div class=grid>'+MED.map(x=>inp(x[0],x[1],{y:1})).join('')+'</div><div class=grid style="margin-top:12px">'+(c.m2==='Yes'?pick('p2y','P2Y12 agent',['Clopidogrel','Ticagrelor','Prasugrel']):'')+(c.m3==='Yes'?pick('ac','Anticoagulant agent',['UFH','LMWH']):'')+(c.m9==='Yes'?inp('moth','Other medication name'):'')+'</div><div class=card><b>Investigator and guide verification</b> <small class=mu>Record-keeping only — not a legally valid electronic signature.</small><div class=grid style="margin-top:8px">'+inp('inv','Investigator name')+inp('invd','Investigation date',{t:'date'})+inp('gv','Verified by guide',{y:1})+inp('gvn','Guide name')+inp('gvd','Verification date',{t:'date'})+'</div></div>'}
  if(step===7){const miss=REQ.filter(r=>!c[r[0]]);h='<div class=card><b>Review</b><p>Study ID <b>'+esc(c.sid)+'</b> · '+esc(c.age||'?')+' y · '+esc(c.sex||'?')+' · '+esc(c.acs||'?')+'</p>'+(miss.length?'<div class=bad>Required before completing: '+miss.map(m=>m[1]).join(', ')+'</div>':'<div class=ok>✔ All required fields present</div>')+'</div>'+calcCard()+'<div class=card id=comp></div><div class=card><b>Checks</b>'+flagBox()+'</div>'}
  return h}
 function side(){ // live refresh without re-rendering inputs
  if(!cur)return
- const cc=$('#calc');if(cc)cc.outerHTML=calcCard();const sc=$('#scores');if(sc)sc.outerHTML=scores()
+ const cc=$('#calc');if(cc)cc.outerHTML=calcCard();const sc=$('#scores');if(sc)sc.outerHTML=scores();const linked=$('#linkedRisk');if(linked)linked.outerHTML=rsLinkedContext(cur);const pciSyn=$('#pciSyntaxValue');if(pciSyn)pciSyn.innerHTML=rsDerived('SYNTAX I (automatic / recorded)',rsManual(cur,'syn')?cur.syn:rsSyntax(cur))
  for(const [id,build] of [['graceAuto',rsGraceResult],['timiAuto',rsTimiResult],['heartAuto',rsHeartResult]]){
   const card=$('#'+id);if(!card)continue
   const open=!!card.querySelector('details[open]');card.outerHTML=build(cur)
@@ -1334,8 +1364,8 @@ function popup(html,submit){
 }
 const steps=['Eligibility','Admission','Labs','Risk scores','PCI','Outcomes','Medication','Review']
 function scores(){
- const p=cur,g=rsClassic(p),t=rsTimi(p),h=rsHeart(p),y=rsSyntax(p),model=p.acs==='STEMI'?'STEMI':['UA','NSTEMI'].includes(p.acs)?'UA/NSTEMI':''
- return '<div id=scores class=four aria-live="polite">'+[['GRACE (in-hospital)',g,'grace'],['TIMI '+model,t,'timi'],['HEART',h,'heart'],['SYNTAX I',y,'syn']].map(([label,v,k])=>box('<b>'+esc(label)+'</b><strong>'+(v===null||v===undefined||v===''?'Pending':esc(v))+'</strong>'+(v===null&&rsManual(p,k)?'<small class=mu>Recorded: '+esc(p[k])+'</small>':v!==null?'<small class=mu>Automatic</small>':''),'score')).join('')+'</div>'
+ const p=cur,g=rsClassic(p),t=rsTimi(p),h=rsHeart(p),y=rsSyntax(p),synKnown=rsSyntaxProgress(p).known,model=p.acs==='STEMI'?'STEMI':['UA','NSTEMI'].includes(p.acs)?'UA/NSTEMI':''
+ return '<div id=scores class=four aria-live="polite">'+[['GRACE (in-hospital)',g,'grace'],['TIMI '+model,t,'timi'],['HEART',h,'heart'],['SYNTAX I',y,'syn']].map(([label,v,k])=>box('<b>'+esc(label)+'</b><strong>'+(v===null||v===undefined||v===''?(k==='syn'&&synKnown!==null?esc(synKnown):k==='syn'&&p.angio==='No'?'N/A':'Pending'):esc(v))+'</strong>'+(k==='syn'&&v===null&&synKnown!==null?'<small class=warn>Provisional · confirm angiogram</small>':v===null&&rsManual(p,k)?'<small class=mu>Recorded: '+esc(p[k])+'</small>':v!==null?'<small class=mu>Automatic</small>':''),'score')).join('')+'</div>'
 }
 function calcCard(){
  const c=calc(cur)
@@ -1524,7 +1554,7 @@ document.addEventListener('change',e=>{
 // ---- events
 document.addEventListener('click',e=>{const t=e.target.closest('button,tr[data-open],th[data-sort]');if(!t)return;const d=t.dataset;
 
- if(d.yn){const[k,v]=d.yn.split('|');cur[k]=cur[k]===v?'':v;if(k==='angio'&&cur[k]==='No'){['adate','aind','ira','ves','syn','pci','tflow','nrf','cont'].forEach(x=>cur[x]='')}if(k==='pci'&&cur[k]==='No'){['tflow','nrf','cont'].forEach(x=>cur[x]='')}rsEdit(k);save();return render()}
+ if(d.yn){const[k,v]=d.yn.split('|');cur[k]=cur[k]===v?'':v;if(k==='angio'&&cur[k]==='No'){if(cur.syn!==undefined&&cur.syn!=='')rsKeepSyn(cur);['adate','aind','ira','ves','pci','tflow','nrf','cont'].forEach(x=>cur[x]='')}if(k==='pci'&&cur[k]==='No'){['tflow','nrf','cont'].forEach(x=>cur[x]='')}rsEdit(k);save();return render()}
  if(d.fillheart){cur.heartc=d.fillheart;save();return render()}
  if(d.fillgrace){cur.gracec=d.fillgrace;save();return render()}
  if(d.filltimi){const[v,cat]=d.filltimi.split('|');cur.timi=v;if(cat)cur.timic=cat;save();return render()}
@@ -1575,19 +1605,19 @@ document.addEventListener('click',e=>{
  if(t.dataset.synClear){const [i,k]=t.dataset.synClear.split('|'),l=rsLesionData(cur),a=l?.[i];if(a&&rsSynCommon.some(x=>x[0]===k)){a[k]='';rsSynChange(l)}return}
  if(t.dataset.synSimple!==undefined){
   const l=rsLesionData(cur),a=l?.[t.dataset.synSimple];if(!a)return
-  for(const [k] of rsSynCommon)if(rsBinary(a[k])===null)a[k]='No'
-  for(const k of ['tri','bi','diffuse'])if(rsNumber(a[k],0,25)===null)a[k]='0'
-  if(Number(a.bi)>0&&rsBinary(a.angle)===null)a.angle='No'
-  if(a.stenosis==='Total')a.diffuse='0'
+  l[Number(t.dataset.synSimple)]=rsConfirmAbsent(a)
   rsSynChange(l);return
  }
  if(t.hasAttribute('data-syn-confirm')){
-  if(!rsSyntaxProgress(cur).ready)return
+  if(!rsSynReadyAfterConfirm(cur))return
+  if(rsManual(cur,'syn'))rsKeepSyn(cur)
+  cur.rs_lesions=JSON.stringify(rsLesionData(cur).map(rsConfirmAbsent));cur.rs_mode_syn='auto'
   cur.rs_all='Yes';cur.rs_zero='';rsSync(cur);save();rsSynRender();return
  }
  if(t.hasAttribute('data-syn-zero')){
   const l=rsLesionData(cur);if(!l||l.length||!['Right','Left'].includes(cur.rs_dom))return
-  cur.rs_lesions='[]';cur.rs_all='Yes';cur.rs_zero='Yes';rsSync(cur);save();rsSynRender();return
+  if(rsManual(cur,'syn'))rsKeepSyn(cur)
+  cur.rs_lesions='[]';cur.rs_mode_syn='auto';cur.rs_all='Yes';cur.rs_zero='Yes';rsSync(cur);save();rsSynRender();return
  }
  if(t.hasAttribute('data-rs-add')||t.hasAttribute('data-rs-remove')){
   const l=rsLesionData(cur);if(!l)return
