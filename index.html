@@ -1215,7 +1215,7 @@ function appendDashboardCharts(parts,size,data){
  const resident=resLabels.map(g=>cohort.filter(d=>String(d.mapped[3][3]??'').toLowerCase()===g.toLowerCase()))
  const residenceCounts=resident.map(a=>a.length)
  const fcell=(a,style,f,v)=>'<x:c r="'+a+'" s="'+style+'" t="'+(Number.isFinite(v)?'n':'str')+'"><x:f>'+esc(f)+'</x:f><x:v>'+esc(v??'')+'</x:v></x:c>'
- const replaceCell=(xml,a,cell)=>xml.replace(new RegExp('<x:c r="'+a+'"(?=[ >])[^>]*(?:/>|>[^]*?</x:c>)'),cell)
+ const replaceCell=(xml,a,cell)=>xml.replace(new RegExp('<x:c r="'+a+'"(?=[ >])[^>]*?(?:/>|>[^]*?</x:c>)'),cell)
  let xml=parts[path]
  // Cache source summary cells as well as chart points. Some spreadsheet viewers
  // cannot recalculate every dependent worksheet when first opening an export.
