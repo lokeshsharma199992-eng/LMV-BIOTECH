@@ -1193,6 +1193,73 @@ function unlockStudyWorkbook(parts){
   .replace('Mint cells contain protected formulas.','Mint cells contain editable formulas. Changing formulas can affect dependent calculations; edit with care.')
   .replace('Worksheet protection prevents accidental changes.','All worksheets are unprotected for offline editing. Keep an unedited export as a backup.')
 }
+// Add two native, formula-linked charts to the existing Dashboard. No upload
+// or mutation of patient records; the workbook remains editable offline.
+function appendDashboardCharts(parts,size,data){
+ const path='xl/worksheets/sheet13.xml',drawing='xl/drawings/drawing1.xml',rels='xl/drawings/_rels/drawing1.xml.rels',chartDir='xl/drawings/charts/'
+ const cutoff=cutOf(),last=size+1,enr='Demographics_History!$T$2:$T$'+last,res='Demographics_History!$D$2:$D$'+last,out='Outcomes!$N$2:$N$'+last
+ // Chart and formula caches reflect the actual exported rows, not demo data.
+ // Excel recalculates the formulas from the linked source cells on open/edit.
+ const freq=new Map(),idOf=d=>String(d.mapped[2][0]??'').toLowerCase()
+ for(const d of data){const id=idOf(d);freq.set(id,(freq.get(id)||0)+1)}
+ const cohort=data.filter(d=>{
+  const a=d.mapped[2],id=idOf(d)
+  return id&&freq.get(id)===1&&d.extra[3][0]===1&&!a.slice(2,6).includes(0)&&!a.slice(6,12).includes(1)&&a[12]!==0
+ })
+ const num=v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isFinite(Number(v))?Number(v):null
+ const plr=d=>{const a=num(d.mapped[5][6]),p=num(d.mapped[5][10]);return a!==null&&a>0&&p!==null&&p>=0?p/a:null}
+ const group=d=>{const v=plr(d);return cutoff===null||v===null?'':v>cutoff?'High':v<cutoff?'Low':'Equal'}
+ const composite=d=>{const a=d.mapped[8].slice(1,7);return a.includes(1)?1:a.length===6&&a.every(x=>x===0)?0:null}
+ const plrLabels=['High','Low','Equal'],resLabels=['Urban','Rural']
+ const groupCounts=plrLabels.map(g=>cutoff===null?null:cohort.filter(d=>group(d)===g).length)
+ const resident=resLabels.map(g=>cohort.filter(d=>String(d.mapped[3][3]??'').toLowerCase()===g.toLowerCase()))
+ const residenceCounts=resident.map(a=>a.length)
+ const fcell=(a,style,f,v)=>'<x:c r="'+a+'" s="'+style+'" t="'+(Number.isFinite(v)?'n':'str')+'"><x:f>'+esc(f)+'</x:f><x:v>'+esc(v??'')+'</x:v></x:c>'
+ const replaceCell=(xml,a,cell)=>xml.replace(new RegExp('<x:c r="'+a+'"(?=[ >])[^>]*(?:/>|>[^]*?</x:c>)'),cell)
+ let xml=parts[path]
+ // Preserve existing High/Low/Equal formulas; populate their opening caches.
+ plrLabels.forEach((_,i)=>{
+  const r=26+i,a='C'+r,formula='IF(Lists_Settings!C6="","",COUNTIFS('+enr+',1,Labs_Indices!$T$2:$T$'+last+',B'+r+'))'
+  xml=replaceCell(xml,a,fcell(a,2,formula,groupCounts[i]))
+ })
+ // Make the guidance dynamic as the editable workbook's cut-off changes.
+ xml=replaceCell(xml,'B32',fcell('B32',2,'IF(Lists_Settings!C6="","Set ROC cut-off in Lists_Settings (C6) to classify PLR.","PLR groups use the ROC cut-off in Lists_Settings (C6).")',cutoff===null?'Set ROC cut-off in Lists_Settings (C6) to classify PLR.':'PLR groups use the ROC cut-off in Lists_Settings (C6).'))
+ xml=replaceCell(xml,'B33',studyCell('B33',2,'Equal = exactly at cut-off. Missing PLR is not classified.'))
+ const row=(r,cells)=>'<x:row r="'+r+'" ht="16" customHeight="1">'+Array.from({length:10},(_,i)=>cells[sheetCol(i)]||studyCell(sheetCol(i)+r,2,null)).join('')+'</x:row>'
+ const h={};['Residence','Patients','Assessed','Event rate'].forEach((v,i)=>{const c=sheetCol(i+1);h[c]=studyCell(c+'35',17,v)})
+ let add=row(34,{})+row(35,h)
+ resident.forEach((a,i)=>{
+  const r=36+i,criterion=enr+',1,'+res+',$B'+r,assessed=a.filter(d=>composite(d)!==null).length,events=a.filter(d=>composite(d)===1).length
+  add+=row(r,{B:studyCell('B'+r,2,resLabels[i]),C:fcell('C'+r,2,'COUNTIFS('+criterion+')',a.length),D:fcell('D'+r,2,'COUNTIFS('+criterion+','+out+',1)+COUNTIFS('+criterion+','+out+',0)',assessed),E:fcell('E'+r,35,'IF(D'+r+'>0,COUNTIFS('+criterion+','+out+',1)/D'+r+',"")',assessed?events/assessed:null)})
+ })
+ add+=row(38,{B:studyCell('B38',2,'Unrecorded / other'),C:fcell('C38',2,'C6-SUM(C36:C37)',cohort.length-residenceCounts.reduce((a,b)=>a+b,0))})
+ add+=row(39,{B:studyCell('B39',2,'Counts use enrolled records. Event rates use assessed primary outcomes.')})
+ for(let r=40;r<=54;r++)add+=row(r,{})
+ parts[path]=xml.replace('</x:sheetData>',add+'</x:sheetData>').replace('fitToHeight="1"','fitToHeight="0"')
+ // Clone the workbook's existing editable column-chart style, then replace
+ // only the title, links, caches and gridline/label formatting of new charts.
+ const prototype=parts[chartDir+'chart1.xml']
+ function chart(n,title,cats,values,labels,counts,fromCol,toCol){
+  const id='RLMVDashboardChart'+n,catCache='<c:strCache><c:ptCount val="'+labels.length+'" />'+labels.map((v,i)=>'<c:pt idx="'+i+'"><c:v>'+esc(v)+'</c:v></c:pt>').join('')+'</c:strCache>'
+  const numCache='<c:numCache><c:formatCode>0</c:formatCode><c:ptCount val="'+counts.length+'" />'+counts.map((v,i)=>Number.isFinite(v)?'<c:pt idx="'+i+'"><c:v>'+v+'</c:v></c:pt>':'').join('')+'</c:numCache>'
+  let c=prototype.replace('Enrolled by ACS subtype',esc(title)).replace("'Dashboard'!$G$6:$G$8",cats).replace("'Dashboard'!$H$6:$H$8",values)
+   .replace(/<c:strCache>[^]*?<\/c:strCache>/,catCache).replace(/<c:numCache>[^]*?<\/c:numCache>/,numCache)
+   .replace('<c:v>Enrolled</c:v>','<c:v>Patients</c:v>')
+   .replace('</c:ser>','</c:ser><c:dLbls><c:dLblPos val="outEnd"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>')
+   .replace(/(<c:catAx>[^]*?)<c:majorGridlines>[^]*?<\/c:majorGridlines>/,'$1')
+   .replace('val="CCCCCC"','val="E6E6E6"').replace('val="dash"','val="solid"')
+   .replace(/(<c:valAx>[^]*?<c:scaling><c:orientation val="minMax" \/>)/,'$1<c:min val="0"/>')
+   .replace('<c:plotVisOnly val="1" />','<c:plotVisOnly val="1" /><c:dispBlanksAs val="gap"/>')
+  parts[chartDir+'chart'+n+'.xml']=c
+  const angle='<xdr:twoCellAnchor><xdr:from><xdr:col>'+fromCol+'</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>39</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>'+toCol+'</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>53</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="'+n+'" name="'+esc(title)+'"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/><a:ext cx="0" cy="0" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/></xdr:xfrm><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart r:id="'+id+'" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>'
+  parts[drawing]=parts[drawing].replace('</xdr:wsDr>',angle+'</xdr:wsDr>')
+  parts[rels]=parts[rels].replace('</Relationships>','<Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="/'+chartDir+'chart'+n+'.xml" Id="'+id+'"/></Relationships>')
+  parts['[Content_Types].xml']=parts['[Content_Types].xml'].replace('</Types>','<Override PartName="/'+chartDir+'chart'+n+'.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>')
+ }
+ chart(3,'Enrolled by PLR group',"'Dashboard'!$B$26:$B$28","'Dashboard'!$C$26:$C$28",plrLabels,groupCounts,1,5)
+ chart(4,'Enrolled by residence',"'Dashboard'!$B$36:$B$37","'Dashboard'!$C$36:$C$37",resLabels,residenceCounts,6,10)
+}
+
 async function xlsx(records=P){
  try{
  toast('Preparing 17-sheet editable Excel workbook…')
@@ -1254,6 +1321,7 @@ async function xlsx(records=P){
   }
   parts[key(i)]=before+rows.join('')+after
  }
+ appendDashboardCharts(parts,size,data)
  const summary=keyStudyRows(records)
  const keyDefinitions=appendKeyStudySheet(parts,records,summary),simpleDefinitions=appendPLRScoreSheet(parts,records,summary)
  const definitions=[...meta.Codebook.filter(x=>x[0]==='Followup').slice(20),...extraHeaders[6].slice(17).map((l,i)=>['Risk_Scores',['grace_original','grace_original_band','timi_mode','heart_mode','syntax_mode','syntax_proposed','syntax_band','syntax_dominance','syntax_lesions','troponin_uln','grace_method','grace_previous','grace_previous_band','timi_previous','timi_previous_model','timi_previous_band','heart_previous','heart_previous_band'][i],l,'Research only; original GRACE distinct from GRACE 2.0']),...keyDefinitions,...simpleDefinitions]
