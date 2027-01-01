@@ -153,6 +153,39 @@ aside .account small{font-size:13px}
 .v2-tabs{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}.v2-demo-banner button{background:#fff!important;color:#683f0d!important;border-color:#bba465!important}.v2-demo-banner button:hover{background:#fff6e2!important}.v2-kpi strong{overflow-wrap:anywhere}
  .v21-data{border-top:1px solid var(--bd);padding:9px 0}.v21-data summary{cursor:pointer;font-weight:600}.v21-state{padding:3px 8px;border-radius:6px;display:inline-block;font-size:.86em}.v21-state.done{color:#155934;background:#d5f6e4}.v21-state.query{color:#8d400c;background:#ffedca}.v21-state.pending{color:#415d77;background:#e0ecfa}.v21-timeline .v2-timeline-dot.done{background:#0b8c66}.v21-timeline .v2-timeline-dot.pending{background:#a3b5c7}.v21-timeline .v2-timeline-dot.query{background:#e89a37}.v21-timeline details{margin:5px 0}.v21-timeline summary{font-size:.85em;color:var(--b)}.v21-timeline p{overflow-wrap:anywhere}.v21-timeline h3{font-size:1.05em}.v21-report-meta{font-size:.86em;color:var(--mu);margin-top:7px}.v2-bars>div:hover .v2-bar-track{outline:1px solid var(--b)}@media print{@page{size:A4;margin:15mm 12mm 16mm;@bottom-right{content:"Page " counter(page) " / " counter(pages);font-size:9pt;color:#334155}@bottom-left{content:"LMV BIOTECH · ACS–PLR STUDY";font-size:8pt;color:#334155}}#v2-print .v21-data{display:none}#v2-print thead{display:table-header-group}#v2-print .v2-report-head{break-after:avoid}}:root{--rail:clamp(224px,17.1vw,296px)}#app{width:100%;min-width:0}aside{left:0;right:auto;width:var(--rail)}main:not(.login){margin:0 0 0 var(--rail);width:calc(100% - var(--rail));max-width:none;min-width:0}html[data-theme=dark] main:not(.login){background:var(--bg)}html[data-theme=dark] .linked-sources .box,html[data-theme=dark] #calc,html[data-theme=dark] .score{background:var(--card);color:var(--tx)}html[data-theme=dark] button.p,html[data-theme=dark] button.on{background:#087a75;border-color:#087a75;color:#fff}html[data-theme=dark] button.link{background:transparent;color:var(--b)}@media(max-width:960px){main:not(.login){margin:0;width:100%}aside{max-width:88vw}}@media print{main:not(.login){margin:0;width:100%}}.v22scroll{max-height:390px;overflow:auto}.v22meta td{white-space:normal;overflow-wrap:anywhere}.v22meta td:first-child{min-width:150px}.v22hash{overflow-wrap:anywhere;font-family:monospace;font-size:.8rem}.v22plot{width:100%;max-width:800px;color:var(--ink);display:block}aside h3{margin-bottom:8px}aside button{min-height:36px}main .v2-card .v2-card{border-radius:9px;margin-bottom:8px}
 #v23lockBanner[hidden]{display:none!important}#v23LockPanel .v2-kpi strong,#v23BackupPanel .v2-kpi strong{font-size:clamp(19px,1.65vw,26px)}
+
+/* v2.3.1 — independent shell geometry, shared by every theme. */
+@media screen {
+  html, body { max-width:100%; overflow-x:clip; direction:ltr; }
+  #app.lmv-shell {
+    display:grid; grid-template-columns:clamp(224px,17.1vw,296px) minmax(0,1fr);
+    align-items:start; width:100%; max-width:100%; min-width:0;
+  }
+  #app.lmv-shell > aside {
+    grid-column:1; grid-row:1; position:sticky; top:0; left:auto; right:auto; bottom:auto;
+    align-self:start; width:100%; max-width:100%; min-width:0;
+    height:100vh; height:100dvh; overflow-y:auto; overflow-x:hidden;
+  }
+  #app.lmv-shell > main {
+    grid-column:2; grid-row:1; width:100%; min-width:0; max-width:100%;
+    margin:0; padding-left:1.35vw; padding-right:1.35vw;
+    overflow-x:clip;
+  }
+  #app.lmv-shell > main .wrap, #app.lmv-shell > main .steps {
+    min-width:0; max-width:100%; overflow-x:auto;
+  }
+}
+@media screen and (max-width:960px) {
+  #app.lmv-shell { display:block; }
+  #app.lmv-shell > main { width:100%; margin:0; padding:14px; }
+  #app.lmv-shell > aside {
+    position:fixed; inset:0 auto 0 0; width:min(296px,88vw); height:100vh; height:100dvh;
+    max-width:88vw; z-index:6; display:none;
+  }
+  #app.lmv-shell > aside.show { display:flex; }
+}
+@media print { #app.lmv-shell { display:block; } #app.lmv-shell > main { margin:0; width:100%; overflow:visible; } }
+
 </style></head><body>
 <div id="app"></div><div id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -1575,7 +1608,7 @@ function v2resetDemo(){if(v22locked())return toast('Release browser lock first')
 function v2demoLink(){if(DEMO_MODE){location.href=location.pathname;return}window.open(location.pathname+'?demo=1','_blank','noopener,noreferrer')}
 function v2readOnly(){return !DEMO_MODE&&/^(read.only(?: reviewer)?|reviewer|viewer|observer)$/i.test(String(me?.[2]||''))}
 function v2applyReadOnly(){if(!v2readOnly())return;document.querySelectorAll('[data-k],[data-c],[data-yn],[data-rs-pick],[data-rs-check],[data-rs-confirm],[data-rs-lesion],[data-rs-add],[data-fu],#fuPanel input,#fuPanel textarea,#fuPanel select,#fuPanel button,[data-do=new],[data-do=enrol],[data-do=save],[data-do=done],[data-do=verify],[data-do=ask],[data-do=reply],[data-do=resolve],[data-do=reopen],[data-do^="v2query:"]').forEach(el=>el.disabled=true)}
-function v2action(a,b){if(v22action(a,b))return true;if(v21action(a,b))return true;if(a==='v2demo'){v2demoLink();return true}if(a==='v2reset'){v2resetDemo();return true}if(a==='v2theme'){let theme=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=theme;sv('theme',theme);return true}if(a==='v2stat'){v2state.stat=decodeURIComponent(b);render();return true}if(a==='v2timeline'){v2state.timeline=decodeURIComponent(b);go('timeline');return true}if(a==='v2section'){let [id,s]=b.split('|');current=decodeURIComponent(id);go('form',+s);return true}if(a==='v2issue'){let x=v2qualityRows[+b];if(x){current=x.p.id;go('form',x.section);if(x.field)setTimeout(()=>{let el=document.querySelector('[data-k="'+CSS.escape(x.field)+'"]')||document.querySelector('[data-c="'+CSS.escape(x.field)+'"]')||document.querySelector('[data-yn^="'+CSS.escape(x.field)+'|"]');if(el){el.closest('details')?.setAttribute('open','');el.scrollIntoView({block:'center'});el.focus()}},50)}return true}if(a==='v2query'){if(v2readOnly())toast('Read-only role');else v2query(+b);return true}if(a==='v2qpage'){v2state.qualityPage=+b;render();return true}if(a==='v2qc'){download('LMV-quality','study_id|severity|section|finding',v2qualityRows.map(x=>[x.p.sid,x.level,steps[x.section],x.detail]));return true}if(a==='v2excel'){xlsx(v2cohort());return true}if(a==='v2followcsv'){visitCSV(v2cohort());return true}if(a==='v2spss'||a==='v2codebook'){let s=v2spss(v2cohort());if(a==='v2spss')download('LMV-SPSS',s.headers.join('|'),s.rows);else download('LMV-codebook','Variable|Coding and label',s.book.concat([['temporary_plr_range',temporaryPLRRange().join('–')]]));return true}if(a==='v2print'){v2print();return true}return false}
+function v2action(a,b){if(v22action(a,b))return true;if(v21action(a,b))return true;if(a==='v2demo'){v2demoLink();return true}if(a==='v2reset'){v2resetDemo();return true}if(a==='v2theme'){let theme=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=theme;sv('theme',theme);const y=window.scrollY;requestAnimationFrame(()=>{window.scrollTo({left:0,top:y,behavior:'instant'});document.documentElement.scrollLeft=0;document.body.scrollLeft=0});return true}if(a==='v2stat'){v2state.stat=decodeURIComponent(b);render();return true}if(a==='v2timeline'){v2state.timeline=decodeURIComponent(b);go('timeline');return true}if(a==='v2section'){let [id,s]=b.split('|');current=decodeURIComponent(id);go('form',+s);return true}if(a==='v2issue'){let x=v2qualityRows[+b];if(x){current=x.p.id;go('form',x.section);if(x.field)setTimeout(()=>{let el=document.querySelector('[data-k="'+CSS.escape(x.field)+'"]')||document.querySelector('[data-c="'+CSS.escape(x.field)+'"]')||document.querySelector('[data-yn^="'+CSS.escape(x.field)+'|"]');if(el){el.closest('details')?.setAttribute('open','');el.scrollIntoView({block:'center'});el.focus()}},50)}return true}if(a==='v2query'){if(v2readOnly())toast('Read-only role');else v2query(+b);return true}if(a==='v2qpage'){v2state.qualityPage=+b;render();return true}if(a==='v2qc'){download('LMV-quality','study_id|severity|section|finding',v2qualityRows.map(x=>[x.p.sid,x.level,steps[x.section],x.detail]));return true}if(a==='v2excel'){xlsx(v2cohort());return true}if(a==='v2followcsv'){visitCSV(v2cohort());return true}if(a==='v2spss'||a==='v2codebook'){let s=v2spss(v2cohort());if(a==='v2spss')download('LMV-SPSS',s.headers.join('|'),s.rows);else download('LMV-codebook','Variable|Coding and label',s.book.concat([['temporary_plr_range',temporaryPLRRange().join('–')]]));return true}if(a==='v2print'){v2print();return true}return false}
 document.addEventListener('change',e=>{let k=e.target.dataset.v2;if(!k||!(k in v2state))return;v2state[k]=e.target.value;if(k==='qualitySearch'||k==='severity')v2state.qualityPage=0;render()})
 
 // LMV v2.1: explicit screening, analysis denominators, clinical timeline, review and recovery.
@@ -1712,7 +1745,7 @@ function v23recovery(){
 }
 
 // v2.2: research workflow, analytic tables, local verification. No database schema changes.
-const V22='2.3.0', v22local=(k,d)=>ld('v22_'+(me?.[0]||'none')+'_'+k,d), v22set=(k,v)=>sv('v22_'+(me?.[0]||'none')+'_'+k,v);
+const V22='2.3.1', v22local=(k,d)=>ld('v22_'+(me?.[0]||'none')+'_'+k,d), v22set=(k,v)=>sv('v22_'+(me?.[0]||'none')+'_'+k,v);
 const v22admin=()=>DEMO_MODE||String(me?.[2]||'').trim().toLowerCase()==='administrator';
 const v22locked=()=>!!me&&(DEMO_MODE?!!v22local('freeze',null)?.locked:!v23server.known||v23server.locked||v23mutating||!navigator.onLine);
 const v22allowed=()=>!!me&&!v2readOnly()&&!v22locked();
@@ -2090,6 +2123,7 @@ function go(v,s){
 }
 function render(){
  const a=$('#app')
+ a.classList.toggle('lmv-shell',!!me);
  if(!me){a.innerHTML=loginHtml();return}
  const [title,sub]=pages[view]
  const content=view in sections?formHtml():({home:()=>v2overview()+fuDashboard(),list:registry,queries,analysis:()=>v2analysis()+v22analytics(),research:v22research,manuscript:v22manuscripts,validation:v22validation,quality:v2quality,timeline:v2timeline,reports:()=>v2reports()+'<h2>Registry exports (all records)</h2>'+reports(),audit,set:()=>v2showSettings()+v22backupSettings()+v22freezePanel()+box('<h2>Exports and backup</h2><div class=actions><button data-act=xlsx>Download Excel (.xlsx) · 17 editable sheets</button><button data-act=csv>Participant CSV</button><button data-act=fuCSV>Follow-up CSV</button></div>'+'<p>Study enrolment target: <b>'+target()+' participants</b></p>')+setHtml()+fuSettings()+teamHtml()+dashHtml()})[view]()
