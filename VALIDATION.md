@@ -39,3 +39,23 @@ Previous v2 verification covered mocked live sign-in, workbook cached chart coun
 
 ## Before formal study use
 Review the approved protocol and CRF version; obtain independent clinical score and statistics verification; verify actual role and RLS policy in a separate authorized environment; run an administrator-approved backup/restore exercise against an isolated database; record study-specific acceptance testing in desktop Excel and each supported device. Use only synthetic demo mode for college presentation.
+
+
+## v2.2 supplemental technical checks — 1 January 2027
+Tests used a synthetic isolated browser, not production patient records.
+
+| Test | Result |
+|---|---|
+| JS parsing and runtime validation fixtures (14 checks) | PASS |
+| Protocol deviation: insert, review, export with audit metadata | PASS |
+| Browser-only write freeze: SHA-256 fingerprint, deny persist, disable form actions, release reason | PASS |
+| Advanced subgroup, Pearson correlation, box plot and forest-plot module render | PASS |
+| Editable manuscript export: seven Excel worksheets parsed in openpyxl, styles and unlocked cells; Word document tables parsed in python-docx | PASS |
+| Encrypted backup export and verification; no unencrypted patient data in envelope | PASS |
+| Encrypted offline draft review and selected blank-field import | PASS |
+| Standalone file:// offline form generated encrypted draft with network explicitly disabled | PASS |
+| Theme toggle / persistence: sidebar remains at left=0, identical main offset for light and dark, desktop viewport has no horizontal overflow | PASS |
+| Mobile: 390px viewport, left drawer, no horizontal document overflow | PASS |
+| v2.1 regression: dashboard, screening criteria, ROC, 17-sheet editable Excel (five charts), report PDF, timeline and demo restoration | PASS |
+
+Clinical model accuracy, statistical inference, actual production RLS, server-controlled study lock, scheduled database backups, production restore and actual Microsoft Office desktop acceptance remain outside this verification. The website supplies a local write guard and reminders, not a claim of centralized database locking or automated backup service. The offline standalone form generates encrypted draft files; existing field values are retained on import and there is no automatic batch sync. All production data, schema and login configuration were left unchanged in development and testing.
